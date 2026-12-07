@@ -1,6 +1,6 @@
 {
-  "version": 32,
-  "name": "1.16.2",
+  "version": 33,
+  "name": "1.17",
   "minBootstrap": 1,
-  "notes": "Line up your screens: the instructions stay still on the left while the line follows your mouse, so their button is easy to click."
+  "notes": "Line up your screens no longer moves monitors in Windows (that could make the wrong one your main display). Instead you line up two heights, and Focus carries the mouse across at the matching height, so a smaller monitor lines up from top to bottom."
 }

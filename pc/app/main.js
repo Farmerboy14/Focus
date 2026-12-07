@@ -20,7 +20,6 @@ const { makePhone } = require('./lib/phone');
 const { makePhoneControl } = require('./lib/phonecontrol');
 const { PhoneMouse } = require('./lib/phonemouse');
 const { makePhoneBridge } = require('./lib/phonebridge');
-const { makeArrange } = require('./lib/arrange');
 const { makeCalibrate } = require('./lib/calibrate');
 const { DeskInput } = require('./lib/deskinput');
 const { makeClouds } = require('./lib/clouds');
@@ -879,7 +878,7 @@ function init() {
   phoneBridge.start();
   // "Line up your screens" (Settings): monitors in Windows' arrangement, and where the phone's pointer lands.
   calib = makeCalibrate({
-    electron: electron, bridge: phoneBridge, arrange: makeArrange(USER_DIR, log), log: log,
+    electron: electron, bridge: phoneBridge, log: log,
     settings: function () { return model.settings; }, save: function () { store.save(); }, baseWeb: baseWeb, uiFile: ui,
     onDone: function (msg) {
       if (mainWin && !mainWin.isDestroyed()) { mainWin.webContents.send('calib:done', msg); mainWin.show(); }

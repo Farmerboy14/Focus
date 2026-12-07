@@ -75,6 +75,25 @@ function calFits(cal, side, p) {
 /** How far down from the phone's top edge to move its pointer (in mouse counts, from a corner) for a height on the PC. */
 function countsAt(cal, yRel) { return Math.max(0, Math.min(30000, Math.round(cal.a * yRel + cal.b))); }
 
+/** The lined-up monitors beside the main one, as the mouse helper wants them: the height mapping and where each
+ *  monitor is now (real pixels). A monitor that's been swapped for another size, or moved to the other side, drops out. */
+function seamsFor(displays, primary, cals, toPhysical) {
+  if (!Array.isArray(cals) || !primary) return [];
+  const mp = toPhysical(primary.bounds), m = primary.bounds;
+  const out = [];
+  cals.forEach(function (c) {
+    if (!c || mp.width !== c.mainSize.width || mp.height !== c.mainSize.height) return;
+    const n = displays.filter(function (d) {
+      if (d.id === primary.id) return false;
+      const b = d.bounds, p = toPhysical(b);
+      const beside = c.side === 'left' ? b.x + b.width === m.x : b.x === m.x + m.width;
+      return beside && p.width === c.otherSize.width && p.height === c.otherSize.height;
+    })[0];
+    if (n) out.push({ a: c.a, b: c.b, main: mp, other: toPhysical(n.bounds) });
+  });
+  return out;
+}
+
 function makePhoneBridge(o) {
   // o: { electron, control, mouse (PhoneMouse), files (phonefiles), log, settings(), baseWeb(), uiFile() }
   const { screen, BrowserWindow, ipcMain } = o.electron;
@@ -174,22 +193,38 @@ function makePhoneBridge(o) {
   let calibrating = false;
   function connect() { if (on) o.control.start(); }
 
+  // The mouse helper runs while either the phone is beside the screen or monitors have been lined up.
+  let mouseOn = false;
+  function seamList() { return seamsFor(screen.getAllDisplays(), screen.getPrimaryDisplay(), settings().screenCal, physical); }
+  function syncMouse() {
+    const seams = process.platform === 'win32' ? seamList() : [];
+    const need = process.platform === 'win32' && (wanted() || seams.length > 0);
+    if (need && !mouseOn) { mouseOn = true; o.mouse.start(); }
+    if (!need && mouseOn) { mouseOn = false; o.mouse.stop(); }
+    if (mouseOn && o.mouse.seams) o.mouse.seams(seams);
+  }
+
   function start() {
+    syncMouse();
     if (!wanted() || on) return;
     on = true;
-    o.mouse.start();
+    if (!mouseOn) { mouseOn = true; o.mouse.start(); }
     placeZone();
     setTimeout(connect, 4000);   // let Focus finish starting first
   }
-  function stop() {
+  /** Stops the phone side (the mouse helper carries on for lined-up monitors). */
+  function stopPhone() {
     if (!on) return;
     on = false;
     clearTimeout(retry);
     clearInterval(aliveTimer); aliveTimer = null; onPhone = false;
     o.mouse.arm(false);
-    o.mouse.stop();
     o.control.stop();
     stopFresh();
+  }
+  function stop() {
+    stopPhone();
+    if (mouseOn) { mouseOn = false; o.mouse.stop(); }
   }
 
   // ---------- new files from the phone, in that corner of the screen ----------
@@ -266,15 +301,15 @@ function makePhoneBridge(o) {
     return true;
   });
 
-  screen.on('display-metrics-changed', function () { if (on) placeZone(); });
-  screen.on('display-added', function () { if (on) placeZone(); });
-  screen.on('display-removed', function () { if (on) placeZone(); });
+  screen.on('display-metrics-changed', function () { if (on) placeZone(); syncMouse(); });
+  screen.on('display-added', function () { if (on) placeZone(); syncMouse(); });
+  screen.on('display-removed', function () { if (on) placeZone(); syncMouse(); });
 
   return {
     start: start,
     stop: stop,
     /** Settings changed: on/off, side, spot. */
-    refresh: function () { if (wanted()) { start(); placeZone(); } else stop(); },
+    refresh: function () { if (wanted()) { start(); placeZone(); } else stopPhone(); syncMouse(); },
     state: function () { return { on: on, phone: o.control.state(), onPhone: onPhone, lined: !!(zone && zone.cal) }; },
     /** For "Line up your screens": the screen beside the phone, and moving the phone's pointer while the PC's
      *  mouse stays on the PC. */
@@ -291,4 +326,4 @@ function makePhoneBridge(o) {
   };
 }
 
-module.exports = { makePhoneBridge, makeKeyboard, zoneFor, calFits, countsAt, VK, MOD };
+module.exports = { makePhoneBridge, makeKeyboard, zoneFor, calFits, countsAt, seamsFor, VK, MOD };

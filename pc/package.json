@@ -15,7 +15,7 @@
     "test:desktop": "xvfb-run -a electron --no-sandbox --use-angle=swiftshader --enable-unsafe-swiftshader test/desktop-electron.js",
     "test:phone": "xvfb-run -a electron --no-sandbox --disable-gpu test/phone-electron.js",
     "test:notes": "xvfb-run -a node test/notes-upgrade-e2e.js",
-    "test:calib": "xvfb-run -a -s \"-screen 0 1920x1080x24\" electron --no-sandbox --disable-gpu test/calib-electron.js"
+    "test:calib": "xvfb-run -a -s \"-screen 0 3840x1080x24\" electron --no-sandbox --disable-gpu test/calib-electron.js"
   },
   "devDependencies": {
     "electron": "45.2.1",

@@ -860,8 +860,11 @@
     $('phoneSpot').querySelectorAll('button').forEach(function (b) { b.classList.toggle('on', b.dataset.v === spot); });
     const lined = !!(st.settings.phoneCal && st.settings.phoneCal.side === side);
     $('spotRow').classList.toggle('hidden', !on || lined);
-    $('calibForget').classList.toggle('hidden', !st.settings.phoneCal);
-    if (!calibNote) $('calibMsg').textContent = lined ? 'Your phone is lined up: the mouse crosses only where it sits, straight across.' : 'So the mouse crosses between your monitors, and onto your phone, in a straight line.';
+    const mons = (st.settings.screenCal || []).length > 0;
+    $('calibForget').classList.toggle('hidden', !st.settings.phoneCal && !mons);
+    if (!calibNote) $('calibMsg').textContent = lined && mons ? 'Your monitors and phone are lined up: the mouse crosses straight across.' :
+      lined ? 'Your phone is lined up: the mouse crosses only where it sits, straight across.' :
+      mons ? 'Your monitors are lined up: the mouse crosses between them straight across.' : 'So the mouse crosses between your monitors, and onto your phone, in a straight line.';
     if (!on) { $('besideMsg').textContent = 'Off'; return; }
     call('phonebeside:state').then(function (b) {
       const where = lined ? side + ' edge, level with your phone' : (spot === 'side' ? 'anywhere on the ' : spot + ' of the ') + side + ' edge';

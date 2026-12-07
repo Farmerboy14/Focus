@@ -1,9 +1,9 @@
 'use strict';
 // "Line up your screens": so the mouse crosses from screen to screen, and onto the phone, in a straight line.
 //
-//   Monitors: Windows decides where the pointer lands on the next monitor from where the monitors sit in its
-//   arrangement. A line is drawn across each monitor at the height Windows thinks is level; you nudge the other
-//   monitor's line until it lines up with this one's, and Focus moves that monitor in the arrangement by that much.
+//   Monitors: Windows carries the pointer to the next monitor pixel for pixel, which is only a straight line when
+//   both have the same pixels per inch. So nothing in Windows is moved: you line up the other monitor's line with
+//   this one's at two heights, and as the pointer crosses Focus puts it at the matching height (phonemouse.js).
 //
 //   Phone: you mark the top and bottom of the phone's screen against the PC's edge (so it only crosses over where
 //   the phone actually is), then line the phone's pointer up with two marks on the PC. The phone speeds the pointer
@@ -24,29 +24,20 @@ function neighbors(displays, main) {
   });
 }
 
-/** Where the other monitor goes (its top, in real pixels) so its line at `lnLocal` is level with this one's. */
-function monitorTop(mainPhysY, mainScale, lmLocal, otherScale, lnLocal) {
-  return Math.round(mainPhysY + lmLocal * mainScale - lnLocal * otherScale);
-}
-
-/** The phone's straight line through two measured points: counts = a * y + b (y down from the screen's top, real px). */
-function fitPhone(p1, p2) {
+/** A straight line through two measured points: c = a * y + b. Refused if it runs the wrong way or is far off. */
+function fitLine(p1, p2, lo, hi) {
   if (!p1 || !p2 || Math.abs(p2.y - p1.y) < 20) return null;
   const a = (p2.c - p1.c) / (p2.y - p1.y);
-  if (!(a > 0.02 && a < 50)) return null;
+  if (!(a > lo && a < hi)) return null;
   return { a: a, b: p1.c - a * p1.y };
 }
-
-/** Matches an Electron display to Windows' own name for it, by its place and size in real pixels. */
-function windowsName(list, phys) {
-  const hit = list.filter(function (w) { return w.x === phys.x && w.y === phys.y && w.width === phys.width && w.height === phys.height; })[0];
-  if (hit) return hit;
-  // a scaled screen can be a pixel out either way
-  return list.filter(function (w) { return Math.abs(w.x - phys.x) <= 2 && Math.abs(w.y - phys.y) <= 2 && Math.abs(w.width - phys.width) <= 2 && Math.abs(w.height - phys.height) <= 2; })[0] || null;
-}
+/** The phone's line: mouse counts down from its top corner for a height on the PC (real px from the screen's top). */
+function fitPhone(p1, p2) { return fitLine(p1, p2, 0.02, 50); }
+/** Two monitors' line: a height on the other monitor for a height on the main one (each from its own top). */
+function fitMonitor(p1, p2) { return fitLine(p1, p2, 0.3, 3.3); }
 
 function makeCalibrate(o) {
-  // o: { electron, bridge, arrange, settings(), save(), log, baseWeb(), uiFile(), onDone() }
+  // o: { electron, bridge, settings(), save(), log, baseWeb(), uiFile(), onDone() }
   const { screen, BrowserWindow, ipcMain } = o.electron;
   let wins = {};        // display id -> window
   let run = null;       // the calibration in progress
@@ -91,7 +82,8 @@ function makeCalibrate(o) {
   function stepsFor() {
     const displays = screen.getAllDisplays();
     const main = screen.getPrimaryDisplay();
-    const steps = neighbors(displays, main).map(function (n) { return { kind: 'monitor', other: n.id }; });
+    const steps = [];
+    neighbors(displays, main).forEach(function (n) { steps.push({ kind: 'monA', other: n.id }, { kind: 'monB', other: n.id }); });
     if (o.bridge && o.bridge.live()) steps.push({ kind: 'top' }, { kind: 'bottom' }, { kind: 'pointA' }, { kind: 'pointB' });
     return steps;
   }
@@ -101,7 +93,7 @@ function makeCalibrate(o) {
     const steps = stepsFor();
     if (!steps.length) return { error: 'Nothing to line up: there\'s one screen, and your phone isn\'t connected.' };
     const phoneSkipped = !(o.bridge && o.bridge.live()) && o.settings().phoneBeside !== false;
-    run = { steps: steps, i: -1, phoneSkipped: phoneSkipped, moved: 0 };
+    run = { steps: steps, i: -1, phoneSkipped: phoneSkipped, seams: [] };
     if (o.bridge) o.bridge.calibrating(true);
     o.log('screens: lining up (' + steps.map(function (s) { return s.kind; }).join(', ') + ')');
     next();
@@ -113,17 +105,16 @@ function makeCalibrate(o) {
     const s = run.steps[run.i];
     if (!s) { finish(); return; }
     const main = screen.getPrimaryDisplay();
-    if (s.kind === 'monitor') {
+    if (s.kind === 'monA' || s.kind === 'monB') {
       const other = byId(s.other);
       if (!other) { next(); return; }
-      const m = main.bounds, b = other.bounds;
-      // level with the middle of where the two screens overlap
-      const mid = (Math.max(m.y, b.y) + Math.min(m.y + m.height, b.y + b.height)) / 2;
-      s.lm = Math.round(mid - m.y);
-      s.mainPhys = phys(m); s.otherPhys = phys(b);
-      s.ln = (s.mainPhys.y + s.lm * main.scaleFactor - s.otherPhys.y) / other.scaleFactor;
-      s.ln0 = s.ln;
-      open([main, other], main.id);
+      s.sm = main.scaleFactor || 1; s.so = other.scaleFactor || 1;
+      s.lm = Math.round(main.bounds.height * (s.kind === 'monA' ? 0.3 : 0.75));
+      const mp = phys(main.bounds), op = phys(other.bounds);
+      if (s.kind === 'monB' && run.monA && run.monA.other === s.other) s.ln = run.monA.ln + (s.lm - run.monA.lm) * s.sm / s.so;
+      else s.ln = (mp.y + s.lm * s.sm - op.y) / s.so;            // where Windows would take it
+      s.ln = Math.max(0, Math.min(other.bounds.height - 1, Math.round(s.ln)));
+      if (!(wins[main.id] && wins[other.id] && Object.keys(wins).length === 2)) open([main, other], main.id);
     } else {
       const z = o.bridge.zone();
       if (!z) { finish('The screen beside your phone went away.'); return; }
@@ -149,7 +140,8 @@ function makeCalibrate(o) {
   }
 
   const TEXT = {
-    monitor: ['Line up your monitors', 'Look across both screens. Use ↑ ↓ (or scroll) to move the line on your other screen until it lines up with the line on this one, as if it were one straight line.', 'Enter when it\'s straight · Esc to stop'],
+    monA: ['Line up your monitors', 'Look across both screens. Use ↑ ↓ (or scroll) to move the line on your other screen until it\'s level with the line on this one, as if they were one straight line.', 'Enter when it\'s straight · Esc to stop'],
+    monB: ['Once more, lower down', 'Same again with this lower line. Two heights let Focus match a smaller or bigger screen all the way from top to bottom.', 'Enter when it\'s straight · Esc to stop'],
     top: ['Where your phone starts', 'Move your mouse up and down until the line is level with the TOP edge of your phone\'s screen (the lit part), then click. ↑ ↓ nudge it.', 'Click or Enter · Esc to stop', 'My phone starts above this screen'],
     bottom: ['Where your phone ends', 'Now level with the BOTTOM edge of your phone\'s screen, then click. If your phone goes past the bottom of this screen, use the button.', 'Click or Enter · Esc to stop', 'My phone goes below this screen'],
     pointA: ['Line up the pointer', 'Your phone\'s pointer is at its edge. Use ↑ ↓ (or scroll) to move it until its tip is level with this line. Shift moves it finer.', 'Enter when it\'s level · Esc to stop'],
@@ -161,7 +153,7 @@ function makeCalibrate(o) {
     const s = run.steps[run.i];
     if (!s) return;
     const n = run.steps.length, card = { title: TEXT[s.kind][0], text: TEXT[s.kind][1], hint: TEXT[s.kind][2], step: (run.i + 1) + ' of ' + n, error: run.error || '', button: TEXT[s.kind][3] || '' };
-    if (s.kind === 'monitor') {
+    if (s.kind === 'monA' || s.kind === 'monB') {
       const main = screen.getPrimaryDisplay();
       const other = byId(s.other);
       const toward = other && other.bounds.x < main.bounds.x ? 'left' : 'right';
@@ -188,9 +180,23 @@ function makeCalibrate(o) {
     if (a.type === 'key') d = { ArrowUp: -1, ArrowDown: 1, PageUp: -10, PageDown: 10 }[a.key] || 0;
     if (a.type === 'wheel') d = a.dy > 0 ? 1 : a.dy < 0 ? -1 : 0;
 
-    if (s.kind === 'monitor') {
-      if (d) { s.ln += a.type === 'wheel' ? d * 2 : d; paint(); return; }
-      if (confirm) applyMonitor(s);
+    if (s.kind === 'monA' || s.kind === 'monB') {
+      const other = byId(s.other);
+      if (d) { s.ln = Math.max(0, Math.min((other ? other.bounds.height : 99999) - 1, s.ln + (a.type === 'wheel' ? d * 2 : d))); paint(); return; }
+      if (!confirm) return;
+      const pt = { y: s.lm * s.sm, c: s.ln * s.so };          // real pixels, each from its own screen's top
+      if (s.kind === 'monA') { run.monA = { other: s.other, lm: s.lm, ln: s.ln, pt: pt }; next(); return; }
+      const fit = fitMonitor(run.monA && run.monA.pt, pt);
+      if (!fit) {
+        run.error = 'The two lines didn\'t make sense together (the lower one has to be lower on both screens). Let\'s do both again.';
+        run.i -= 2; run.monA = null;
+        next();
+        return;
+      }
+      const main = screen.getPrimaryDisplay(), mp = phys(main.bounds), op = other ? phys(other.bounds) : null;
+      if (op) run.seams.push({ side: other.bounds.x < main.bounds.x ? 'left' : 'right', mainSize: { width: mp.width, height: mp.height },
+        otherSize: { width: op.width, height: op.height }, a: Math.round(fit.a * 100000) / 100000, b: Math.round(fit.b * 10) / 10 });
+      next();
       return;
     }
     if (s.kind === 'top' || s.kind === 'bottom') {
@@ -236,44 +242,31 @@ function makeCalibrate(o) {
     }
   }
 
-  function applyMonitor(s) {
-    const main = screen.getPrimaryDisplay(), other = byId(s.other);
-    if (!other) { next(); return; }
-    const top = monitorTop(s.mainPhys.y, main.scaleFactor, s.lm, other.scaleFactor, s.ln);
-    if (Math.abs(s.ln - s.ln0) < 0.5 || top === s.otherPhys.y) { next(); return; }
-    if (Math.abs(top - s.mainPhys.y) >= Math.min(s.mainPhys.height, s.otherPhys.height)) { run.error = 'That would move the screens apart. Try a smaller move.'; paint(); return; }
-    run.busy = true;
-    o.arrange.list().then(function (list) {
-      const w = windowsName(list, s.otherPhys);
-      if (!w) { o.log('screens: no Windows name for ' + JSON.stringify(s.otherPhys) + ' in ' + JSON.stringify(list)); return false; }
-      return o.arrange.move(w.name, s.otherPhys.x, top);
-    }).then(function (ok) {
-      run.busy = false;
-      if (!run) return;
-      if (!ok) { run.error = 'Windows wouldn\'t move that screen. You can line it up in Settings > Display instead.'; paint(); return; }
-      run.moved++;
-      // give Windows a moment to settle the screens, then carry on with fresh overlays
-      setTimeout(function () { if (run) next(); }, 1500);
-    });
-  }
-
   function finish(why) {
     const r = run;
     run = null;
-    let msg = '';
-    if (r && r.fit && why == null) {
-      const z = o.bridge.zone();
-      const p = z.phys;
-      const s = z.display.scaleFactor || 1;
-      const cal = { side: z.side, disp: { width: p.width, height: p.height }, top: Math.round(r.top * s), bottom: Math.round(r.bottom * s),
-        a: Math.round(r.fit.a * 10000) / 10000, b: Math.round(r.fit.b * 10) / 10, at: Date.now() };
-      o.settings().phoneCal = cal;
+    let msg;
+    if (r && why == null) {
+      const done = [];
+      if (r.seams.length) {
+        const keep = (o.settings().screenCal || []).filter(function (c) { return !r.seams.some(function (n) { return n.side === c.side; }); });
+        o.settings().screenCal = keep.concat(r.seams);
+        o.log('screens: monitors lined up ' + JSON.stringify(r.seams));
+        done.push('monitors');
+      }
+      if (r.fit) {
+        const z = o.bridge.zone();
+        const p = z.phys;
+        const s = z.display.scaleFactor || 1;
+        const cal = { side: z.side, disp: { width: p.width, height: p.height }, top: Math.round(r.top * s), bottom: Math.round(r.bottom * s),
+          a: Math.round(r.fit.a * 10000) / 10000, b: Math.round(r.fit.b * 10) / 10, at: Date.now() };
+        o.settings().phoneCal = cal;
+        o.log('screens: phone lined up ' + JSON.stringify(cal));
+        done.push('phone');
+      }
       o.save();
-      o.log('screens: phone lined up ' + JSON.stringify(cal));
-      msg = 'Lined up.';
-    } else if (why === 'stopped') msg = 'Stopped' + (r && r.moved ? ' (the monitor you lined up stays where it is).' : '.');
-    else if (why) msg = why;
-    else msg = 'Lined up.' + (r && r.phoneSkipped ? ' Your phone wasn\'t connected, so only the monitors were lined up.' : '');
+      msg = 'Lined up.' + (r.phoneSkipped ? ' Your phone wasn\'t connected, so only the monitors were lined up.' : '');
+    } else msg = why === 'stopped' ? 'Stopped.' : why;
     closeAll();
     if (o.bridge) { o.bridge.calibrating(false); o.bridge.refresh(); o.bridge.park(); }
     if (o.onDone) o.onDone(msg);
@@ -285,8 +278,9 @@ function makeCalibrate(o) {
     start: start,
     stop: function () { if (run) finish('stopped'); },
     running: function () { return !!run; },
-    forget: function () { delete o.settings().phoneCal; o.save(); if (o.bridge) o.bridge.refresh(); }
+    _act: act,
+    forget: function () { delete o.settings().phoneCal; delete o.settings().screenCal; o.save(); if (o.bridge) o.bridge.refresh(); }
   };
 }
 
-module.exports = { makeCalibrate, neighbors, monitorTop, fitPhone, windowsName };
+module.exports = { makeCalibrate, neighbors, fitLine, fitPhone, fitMonitor };

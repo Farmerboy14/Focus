@@ -81,6 +81,15 @@ function sanitize(raw) {
     if (raw.settings.phoneSide === 'left' || raw.settings.phoneSide === 'right') d.settings.phoneSide = raw.settings.phoneSide;
     if (['top', 'middle', 'bottom', 'side'].indexOf(raw.settings.phoneSpot) >= 0) d.settings.phoneSpot = raw.settings.phoneSpot;
     if (Number.isFinite(raw.settings.phoneSpeed) && raw.settings.phoneSpeed >= 0.4 && raw.settings.phoneSpeed <= 3) d.settings.phoneSpeed = raw.settings.phoneSpeed;
+    if (Array.isArray(raw.settings.screenCal)) {
+      const sz = function (z) { return z && Number.isFinite(z.width) && Number.isFinite(z.height) ? { width: z.width, height: z.height } : null; };
+      const sc = raw.settings.screenCal.slice(0, 4).map(function (c) {
+        if (!c || (c.side !== 'left' && c.side !== 'right') || !Number.isFinite(c.a) || !Number.isFinite(c.b) || !(c.a > 0.2 && c.a < 5)) return null;
+        const m = sz(c.mainSize), x = sz(c.otherSize);
+        return m && x ? { side: c.side, mainSize: m, otherSize: x, a: c.a, b: c.b } : null;
+      }).filter(Boolean);
+      if (sc.length) d.settings.screenCal = sc;
+    }
     const pc = raw.settings.phoneCal;
     if (pc && (pc.side === 'left' || pc.side === 'right') && pc.disp && [pc.disp.width, pc.disp.height, pc.top, pc.bottom, pc.a, pc.b].every(Number.isFinite) && pc.a > 0 && pc.bottom > pc.top) {
       d.settings.phoneCal = { side: pc.side, disp: { width: pc.disp.width, height: pc.disp.height }, top: pc.top, bottom: pc.bottom, a: pc.a, b: pc.b, at: Number(pc.at) || 0 };

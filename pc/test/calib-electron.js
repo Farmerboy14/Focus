@@ -27,7 +27,7 @@ app.whenReady().then(async () => {
       calibrating: (y) => calls.push('calibrating ' + y), place: (c) => places.push(c), park: () => calls.push('park'), refresh: () => calls.push('refresh')
     };
     const K = makeCalibrate({
-      electron, bridge, arrange: { list: async () => [], move: async () => true }, settings: () => settings, save: () => calls.push('save'), log: () => {},
+      electron, bridge, settings: () => settings, save: () => calls.push('save'), log: () => {},
       baseWeb: () => ({ preload: path.join(APP, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }),
       uiFile: (f) => path.join(APP, 'ui', f), onDone: (m) => { done = m; }
     });
@@ -118,6 +118,48 @@ app.whenReady().then(async () => {
     w3.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
     await wait(300);
     ok('"My phone goes below this screen" takes the screen\'s bottom as the phone\'s');
+
+    // Two monitors (pretend ones, side by side on the wide virtual screen): a smaller one on the left
+    for (const x of BrowserWindow.getAllWindows()) x.destroy();
+    const mainD = { id: 101, bounds: { x: 1920, y: 0, width: 1920, height: 1080 }, workArea: { x: 1920, y: 0, width: 1920, height: 1040 }, scaleFactor: 1 };
+    const leftD = { id: 102, bounds: { x: 0, y: 0, width: 1920, height: 1080 }, workArea: { x: 0, y: 0, width: 1920, height: 1080 }, scaleFactor: 1 };
+    const fakeScreen = { getAllDisplays: () => [mainD, leftD], getPrimaryDisplay: () => mainD, on: () => {} };
+    const s2 = {};
+    let done2 = null;
+    const K2 = makeCalibrate({
+      electron: { screen: fakeScreen, BrowserWindow, ipcMain: { handle: () => {} } },
+      bridge: { live: () => false, calibrating: () => {}, refresh: () => {}, park: () => {} },
+      settings: () => s2, save: () => {}, log: () => {},
+      baseWeb: () => ({ preload: path.join(APP, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }),
+      uiFile: (f) => path.join(APP, 'ui', f), onDone: (m) => { done2 = m; }
+    });
+    // its overlay pages call the first calibration's handler; send their input to this one instead
+    electron.ipcMain.removeHandler('calib:act');
+    electron.ipcMain.handle('calib:act', (e, a) => { K2._act(a); return true; });
+    assert.ok(K2.start().ok);
+    await wait(1500);
+    const pair = BrowserWindow.getAllWindows();
+    assert.strictEqual(pair.length, 2, 'a layer on each monitor');
+    const mw = pair.filter((x) => x.getBounds().x >= 1900)[0].webContents, lw = pair.filter((x) => x.getBounds().x < 1900)[0].webContents;
+    const top2 = (wc) => wc.executeJavaScript('document.getElementById("line").style.top');
+    assert.strictEqual(await mw.executeJavaScript('document.getElementById("title").textContent'), 'Line up your monitors');
+    assert.deepStrictEqual([await top2(mw), await top2(lw)], ['324px', '324px'], 'both lines start where Windows has them level');
+    for (let i = 0; i < 20; i++) { mw.sendInputEvent({ type: 'keyDown', keyCode: 'Up' }); mw.sendInputEvent({ type: 'keyUp', keyCode: 'Up' }); }
+    await wait(400);
+    assert.deepStrictEqual([await top2(mw), await top2(lw)], ['324px', '304px'], '↑ moves the other monitor\'s line, not this one\'s');
+    if (shots) { fs.writeFileSync(path.join(shots, 'calib-monitor-main.png'), (await mw.capturePage()).toPNG()); fs.writeFileSync(path.join(shots, 'calib-monitor-left.png'), (await lw.capturePage()).toPNG()); }
+    mw.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' }); await wait(400);
+    assert.strictEqual(await mw.executeJavaScript('document.getElementById("title").textContent'), 'Once more, lower down');
+    assert.deepStrictEqual([await top2(mw), await top2(lw)], ['810px', '790px'], 'the lower line starts the same distance off');
+    for (let i = 0; i < 5; i++) { mw.sendInputEvent({ type: 'keyDown', keyCode: 'Down' }); mw.sendInputEvent({ type: 'keyUp', keyCode: 'Down' }); }
+    await wait(300);
+    mw.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' }); await wait(500);
+    assert.strictEqual(done2, 'Lined up. Your phone wasn\'t connected, so only the monitors were lined up.');
+    const sc = s2.screenCal;
+    assert.strictEqual(sc.length, 1);
+    assert.deepStrictEqual([sc[0].side, sc[0].a, sc[0].b], ['left', 1.01029, -23.3]);
+    ok('two monitors lined up at two heights, nothing moved in Windows: ' + JSON.stringify(sc[0]));
+
     console.log('\nall calibration checks passed');
     app.exit(0);
   } catch (e) {

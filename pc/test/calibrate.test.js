@@ -6,7 +6,6 @@ const { EventEmitter } = require('events');
 const { test, run } = require('./harness');
 const K = require('../app/lib/calibrate');
 const B = require('../app/lib/phonebridge');
-const { parseList } = require('../app/lib/arrange');
 const { sanitize } = require('../app/lib/store');
 
 const main = { id: 1, bounds: { x: 0, y: 0, width: 1920, height: 1080 }, scaleFactor: 1 };
@@ -17,13 +16,21 @@ test('the monitors beside the main one are the ones to line up (not one above it
   assert.deepStrictEqual(K.neighbors([main, left, above], main).map((d) => d.id), [2]);
 });
 
-test('moving the other monitor\'s line down by 14 moves that monitor up by 14 in Windows', () => {
-  // both lines at 540; Windows has them level, but by eye the left one needs its line 14px lower
-  assert.strictEqual(K.monitorTop(0, 1, 540, 1, 540), 0);
-  assert.strictEqual(K.monitorTop(0, 1, 540, 1, 554), -14);
-  assert.strictEqual(K.monitorTop(0, 1, 540, 1, 526), 14);
-  // a 125% screen: its lines are in its own scaled units
-  assert.strictEqual(K.monitorTop(0, 1, 540, 1.25, 440), -10);
+test('two monitors with different pixels per inch: a height on one is a scaled height on the other', () => {
+  // the smaller monitor's 1080 rows line up with the main one's 108..972
+  const f = K.fitMonitor({ y: 324, c: 270 }, { y: 810, c: 877.5 });
+  assert.strictEqual(f.a, 1.25); assert.strictEqual(f.b, -135);
+  assert.strictEqual(K.fitMonitor({ y: 324, c: 800 }, { y: 810, c: 200 }), null, 'the lower line has to be lower on both');
+  assert.strictEqual(K.fitMonitor({ y: 324, c: 0 }, { y: 810, c: 2000 }), null, 'or it\'s a mistake');
+});
+
+test('lined-up monitors follow the screens about: by size and side, wherever Windows has them now', () => {
+  const cals = [{ side: 'left', mainSize: { width: 1920, height: 1080 }, otherSize: { width: 1920, height: 1080 }, a: 1.25, b: -135 }];
+  const lower = { id: 2, bounds: { x: -1920, y: 64, width: 1920, height: 1080 } };
+  assert.deepStrictEqual(B.seamsFor([main, lower], main, cals, (r) => r), [{ a: 1.25, b: -135, main: main.bounds, other: lower.bounds }]);
+  assert.deepStrictEqual(B.seamsFor([main, { id: 2, bounds: { x: 1920, y: 0, width: 1920, height: 1080 } }], main, cals, (r) => r), [], 'moved to the other side');
+  assert.deepStrictEqual(B.seamsFor([main, { id: 2, bounds: { x: -2560, y: 0, width: 2560, height: 1440 } }], main, cals, (r) => r), [], 'a different monitor');
+  assert.deepStrictEqual(B.seamsFor([main, left], main, null, (r) => r), []);
 });
 
 test('the phone\'s line through two measured points; nonsense is refused', () => {
@@ -31,15 +38,6 @@ test('the phone\'s line through two measured points; nonsense is refused', () =>
   assert.strictEqual(f.a, 1.5); assert.strictEqual(f.b, -700);
   assert.strictEqual(K.fitPhone({ y: 600, c: 200 }, { y: 900, c: 100 }), null, 'the wrong way');
   assert.strictEqual(K.fitPhone({ y: 600, c: 200 }, { y: 605, c: 300 }), null, 'too close together');
-});
-
-test('Windows\' screen list, and finding a screen in it', () => {
-  const list = parseList('\\\\.\\DISPLAY1|0|0|1920|1080|1\r\n\\\\.\\DISPLAY2|-1920|0|1920|1080|0\r\nnonsense\r\n');
-  assert.strictEqual(list.length, 2);
-  assert.strictEqual(list[1].name, '\\\\.\\DISPLAY2');
-  assert.strictEqual(K.windowsName(list, { x: -1920, y: 0, width: 1920, height: 1080 }).name, '\\\\.\\DISPLAY2');
-  assert.strictEqual(K.windowsName(list, { x: -1919, y: 1, width: 1920, height: 1080 }).name, '\\\\.\\DISPLAY2', 'a pixel out');
-  assert.strictEqual(K.windowsName(list, { x: 3840, y: 0, width: 1920, height: 1080 }), null);
 });
 
 const cal = { side: 'right', disp: { width: 1920, height: 1080 }, top: 560, bottom: 1080, a: 1.5, b: -700 };
@@ -77,6 +75,8 @@ test('crossing over lined up: into the phone\'s top corner, then straight down t
 });
 
 test('a saved calibration survives a restart; a broken one is dropped', () => {
+  const sc = [{ side: 'left', mainSize: { width: 1920, height: 1080 }, otherSize: { width: 1920, height: 1080 }, a: 1.25, b: -135 }];
+  assert.deepStrictEqual(sanitize({ settings: { screenCal: sc.concat([{ side: 'up' }, null]) } }).settings.screenCal, sc);
   const ok = sanitize({ settings: { phoneCal: Object.assign({ at: 5 }, cal) } }).settings.phoneCal;
   assert.deepStrictEqual(ok, Object.assign({ at: 5 }, cal));
   assert.strictEqual(sanitize({ settings: { phoneCal: Object.assign({}, cal, { a: -1 }) } }).settings.phoneCal, undefined);

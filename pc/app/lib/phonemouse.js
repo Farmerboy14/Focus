@@ -46,6 +46,15 @@ public static class FocusPhoneMouse {
   static double vx = 0, over = 0;
   static int entryY = 0;
   static long lastAlive = 0;
+
+  // Seams between monitors: Windows carries the pointer across pixel for pixel, which is only straight when both
+  // monitors have the same pixels per inch. A seam maps a height on the main monitor to the matching height on the
+  // other (y_other = a * y_main + b, each from its own top), and the pointer is put there as it crosses, both ways.
+  public class Seam { public double a, b; public int mL, mT, mR, mB, oL, oT, oR, oB; public bool oLeft; }
+  static Seam[] seams = new Seam[0];
+  static bool haveLast = false; static int lastX = 0, lastY = 0;
+  static int spushes = 0; static uint slastPush = 0;
+  static bool In(int x, int y, int l, int t, int r, int b) { return x >= l && x < r && y >= t && y < b; }
   static readonly uint[] CURSORS = { 32512, 32513, 32514, 32515, 32516, 32642, 32643, 32644, 32645, 32646, 32648, 32649, 32650, 32651 };
 
   // Lines go out on their own thread: the hooks must never wait on anything, or the PC's mouse would stutter.
@@ -91,6 +100,10 @@ public static class FocusPhoneMouse {
       MSLL m = (MSLL)Marshal.PtrToStructure(l, typeof(MSLL));
       if ((m.flags & 1) != 0) return CallNextHookEx(hookM, code, w, l);   // injected (ours, or other software): pass on
       if (!captured) {
+        if (msg == 0x200 && seams.Length > 0) {
+          IntPtr res;
+          if (SeamMove(m.pt, m.time, out res)) return res;
+        } else if (msg == 0x200) { lastX = m.pt.X; lastY = m.pt.Y; haveLast = true; }
         if (msg == 0x201 || msg == 0x204 || msg == 0x207 || msg == 0x20B) down++;
         else if (msg == 0x202 || msg == 0x205 || msg == 0x208 || msg == 0x20C) down = Math.Max(0, down - 1);
         if (msg == 0x200 && armed && down == 0) {
@@ -133,6 +146,63 @@ public static class FocusPhoneMouse {
     } catch (Exception) { return CallNextHookEx(hookM, code, w, l); }
   }
 
+  /** Moving the pointer (swapped out in tests). */
+  public static Action<int, int> MoveTo = null;
+  public static void SetSeams(Seam[] list) { seams = list; haveLast = false; }
+  public static bool SeamMove(POINT p, uint t, out IntPtr res) {
+    res = IntPtr.Zero;
+    bool had = haveLast; int lx = lastX, ly = lastY;
+    lastX = p.X; lastY = p.Y; haveLast = true;
+    if (!had) return false;
+    foreach (Seam s in seams) {
+      bool fromM = In(lx, ly, s.mL, s.mT, s.mR, s.mB), fromO = In(lx, ly, s.oL, s.oT, s.oR, s.oB);
+      bool toM = In(p.X, p.Y, s.mL, s.mT, s.mR, s.mB), toO = In(p.X, p.Y, s.oL, s.oT, s.oR, s.oB);
+      if (fromM && toO) return Cross(s, true, p.X, ly, out res);
+      if (fromO && toM) return Cross(s, false, p.X, ly, out res);
+      // Pushing against the shared edge where Windows has no screen beside it (the screens' heights don't
+      // overlap there): crossing anyway, if the other screen is really there.
+      int mEdge = s.oLeft ? s.mL : s.mR - 1, oEdge = s.oLeft ? s.oR - 1 : s.oL;
+      bool pastM = fromM && (s.oLeft ? p.X < s.mL : p.X >= s.mR) && p.Y >= s.mT && p.Y < s.mB;
+      bool pastO = fromO && (s.oLeft ? p.X >= s.oR : p.X < s.oL) && p.Y >= s.oT && p.Y < s.oB;
+      bool atM = fromM && toM && p.X == mEdge && lx == mEdge && Math.Abs(p.Y - ly) <= 2 && (p.Y < s.oT || p.Y >= s.oB);
+      bool atO = fromO && toO && p.X == oEdge && lx == oEdge && Math.Abs(p.Y - ly) <= 2 && (p.Y < s.mT || p.Y >= s.mB);
+      if (atM || atO) {
+        spushes = (t - slastPush < 250) ? spushes + 1 : 1;
+        slastPush = t;
+        if (spushes >= 3) return Cross(s, atM, int.MinValue, p.Y, out res);
+      }
+      if (pastM) return Cross(s, true, int.MinValue, p.Y, out res);
+      if (pastO) return Cross(s, false, int.MinValue, p.Y, out res);
+    }
+    return false;
+  }
+
+  /** Puts the pointer on the other screen at the matching height (or keeps it at the edge if there's nothing
+   *  physically beside it there). x: where it would have landed, or MinValue for just inside the edge. */
+  static bool Cross(Seam s, bool fromMain, int x, int y, out IntPtr res) {
+    res = new IntPtr(1);
+    spushes = 0;
+    int nx, ny;
+    if (fromMain) {
+      double yo = s.a * (y - s.mT) + s.b;
+      if (yo < 0 || yo > s.oB - s.oT - 1) { nx = s.oLeft ? s.mL : s.mR - 1; ny = y; }
+      else {
+        nx = x != int.MinValue && x >= s.oL && x < s.oR ? x : (s.oLeft ? s.oR - 2 : s.oL + 1);
+        ny = s.oT + (int)Math.Round(yo);
+      }
+    } else {
+      double ym = (y - s.oT - s.b) / s.a;
+      if (ym < 0 || ym > s.mB - s.mT - 1) { nx = s.oLeft ? s.oR - 1 : s.oL; ny = y; }
+      else {
+        nx = x != int.MinValue && x >= s.mL && x < s.mR ? x : (s.oLeft ? s.mL + 1 : s.mR - 2);
+        ny = s.mT + (int)Math.Round(ym);
+      }
+    }
+    if (MoveTo != null) MoveTo(nx, ny); else SetCursorPos(nx, ny);
+    lastX = nx; lastY = ny;
+    return true;
+  }
+
   static IntPtr OnKey(int code, IntPtr w, IntPtr l) {
     if (code < 0 || !captured) return CallNextHookEx(hookK, code, w, l);
     try {
@@ -164,6 +234,22 @@ public static class FocusPhoneMouse {
         if (p[0] == "zone" && p.Length >= 8) {
           side = p[1]; edgeX = int.Parse(p[2]); y1 = int.Parse(p[3]); y2 = int.Parse(p[4]); cx = int.Parse(p[5]); cy = int.Parse(p[6]); phoneW = int.Parse(p[7]);
         } else if (p[0] == "arm") { armed = p.Length > 1 && p[1] == "1"; if (!armed) Leave("off"); }
+        else if (p[0] == "seams") {
+          // seams <count>, then per seam: a b mL mT mR mB oL oT oR oB
+          int n = int.Parse(p[1]);
+          var list = new System.Collections.Generic.List<Seam>();
+          var inv = System.Globalization.CultureInfo.InvariantCulture;
+          for (int i = 0; i < n && 2 + i * 10 + 9 < p.Length; i++) {
+            int o = 2 + i * 10;
+            Seam s = new Seam();
+            s.a = double.Parse(p[o], inv); s.b = double.Parse(p[o + 1], inv);
+            s.mL = int.Parse(p[o + 2]); s.mT = int.Parse(p[o + 3]); s.mR = int.Parse(p[o + 4]); s.mB = int.Parse(p[o + 5]);
+            s.oL = int.Parse(p[o + 6]); s.oT = int.Parse(p[o + 7]); s.oR = int.Parse(p[o + 8]); s.oB = int.Parse(p[o + 9]);
+            s.oLeft = s.oR <= s.mL;
+            if (s.a > 0.2 && s.a < 5) list.Add(s);
+          }
+          seams = list.ToArray();
+        }
         else if (p[0] == "alive") lastAlive = Now();
         else if (p[0] == "leave") Leave("asked");
       } catch (Exception) { }
@@ -212,7 +298,7 @@ class PhoneMouse extends EventEmitter {
     this.buf = '';
     this.fails = 0;
     this.onPhone = false;
-    this.last = { zone: '', arm: '' };
+    this.last = { zone: '', arm: '', seams: '' };
   }
 
   start() {
@@ -233,6 +319,17 @@ class PhoneMouse extends EventEmitter {
   send(line) { if (this.child) { try { this.child.stdin.write(line + '\n'); } catch (e) { } } }
   zone(z) { const l = 'zone ' + [z.side, z.edgeX, z.y1, z.y2, z.cx, z.cy, z.phoneW].join(' '); this.last.zone = l; this.send(l); }
   arm(on) { const l = 'arm ' + (on ? 1 : 0); this.last.arm = l; this.send(l); }
+  /** Seams between monitors: [{ a, b, main: rect, other: rect }] in real pixels. */
+  seams(list) {
+    const parts = ['seams', list.length];
+    list.forEach(function (x) {
+      const r = function (q) { return [q.x, q.y, q.x + q.width, q.y + q.height]; };
+      parts.push(x.a.toFixed(5), x.b.toFixed(3)); parts.push.apply(parts, r(x.main).concat(r(x.other)));
+    });
+    const l = parts.join(' ');
+    this.last.seams = l;
+    this.send(l);
+  }
   alive() { this.send('alive'); }
   leave() { this.send('leave'); }
 
@@ -253,7 +350,7 @@ class PhoneMouse extends EventEmitter {
         const line = this.buf.slice(0, nl).trim();
         this.buf = this.buf.slice(nl + 1);
         if (!line) continue;
-        if (line === 'ready') { this.fails = 0; if (this.last.zone) this.send(this.last.zone); if (this.last.arm) this.send(this.last.arm); }
+        if (line === 'ready') { this.fails = 0; if (this.last.zone) this.send(this.last.zone); if (this.last.arm) this.send(this.last.arm); if (this.last.seams) this.send(this.last.seams); }
         if (line === 'nohook') this.log('phone mouse: Windows wouldn\'t let Focus watch the mouse');
         if (line.indexOf('enter') === 0) this.onPhone = true;
         if (line.indexOf('leave') === 0) this.onPhone = false;
