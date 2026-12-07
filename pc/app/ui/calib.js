@@ -31,8 +31,13 @@
     $('hint').textContent = c.hint || '';
     $('edge').textContent = c.button || '';
     $('edge').classList.toggle('hidden', !c.button);
-    // keep the card out of the way of the line
-    $('card').classList.toggle('low', v.line != null && v.line < window.innerHeight * 0.45);
+    // keep the card out of the way of the line; but while the line follows the mouse the card must stay still, or
+    // it runs away from the mouse on its way to the card's button
+    const still = !!v.follow;
+    $('card').classList.toggle('still', still);
+    $('card').classList.toggle('toright', still && v.toward !== 'left');
+    $('card').classList.toggle('toleft', still && v.toward === 'left');
+    $('card').classList.toggle('low', !still && v.line != null && v.line < window.innerHeight * 0.45);
   }
 
   $('edge').addEventListener('click', function () { act({ type: 'edge' }); });

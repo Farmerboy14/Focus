@@ -19,6 +19,9 @@
   .card { position: absolute; left: 50%; top: 12%; transform: translateX(-50%); width: min(520px, 86vw); padding: 22px 24px 18px; border-radius: 18px;
     background: rgba(20, 22, 27, .95); border: 1px solid rgba(255, 255, 255, .12); box-shadow: 0 20px 60px rgba(0, 0, 0, .45); cursor: default; }
   .card.low { top: auto; bottom: 10%; }
+  /* while the line follows the mouse, the card stays still on the side away from the phone */
+  .card.still { top: 50%; transform: translateY(-50%); }
+  .card.still.toright { left: 5%; } .card.still.toleft { left: auto; right: 5%; }
   .card .step { font-family: var(--mono); font-size: 11px; letter-spacing: .12em; color: var(--muted); text-transform: uppercase; }
   .card h1 { font-size: 22px; font-weight: 500; margin: 6px 0 10px; color: var(--ink); }
   .card p { font-size: 14px; line-height: 1.55; color: var(--ink); opacity: .88; margin: 0; }

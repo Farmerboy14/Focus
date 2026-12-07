@@ -100,6 +100,11 @@ app.whenReady().then(async () => {
     const w3 = BrowserWindow.getAllWindows()[0].webContents;
     const click3 = async (y) => { w3.sendInputEvent({ type: 'mouseMove', x: 120, y }); w3.sendInputEvent({ type: 'mouseDown', x: 120, y, button: 'left', clickCount: 1 }); w3.sendInputEvent({ type: 'mouseUp', x: 120, y, button: 'left', clickCount: 1 }); await wait(250); };
     await click3(300);
+    const cardAt = () => w3.executeJavaScript('JSON.stringify(document.getElementById("card").getBoundingClientRect())');
+    const before = await cardAt();
+    w3.sendInputEvent({ type: 'mouseMove', x: 120, y: 60 }); await wait(150);
+    w3.sendInputEvent({ type: 'mouseMove', x: 120, y: 1000 }); await wait(150);
+    assert.strictEqual(await cardAt(), before, 'the card stays put while the line follows the mouse');
     assert.strictEqual(await w3.executeJavaScript('document.getElementById("edge").textContent'), 'My phone goes below this screen');
     const r3 = await w3.executeJavaScript('(function () { const b = document.getElementById("edge").getBoundingClientRect(); return [Math.round(b.x + b.width / 2), Math.round(b.y + b.height / 2)]; })()');
     if (shots) fs.writeFileSync(path.join(shots, 'calib-bottom.png'), (await w3.capturePage()).toPNG());

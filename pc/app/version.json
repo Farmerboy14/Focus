@@ -1,6 +1,6 @@
 {
-  "version": 31,
-  "name": "1.16.1",
+  "version": 32,
+  "name": "1.16.2",
   "minBootstrap": 1,
-  "notes": "Line up your screens: if your phone reaches past the bottom (or top) of the screen, there's a button for that, and it crosses over anywhere it's beside the screen."
+  "notes": "Line up your screens: the instructions stay still on the left while the line follows your mouse, so their button is easy to click."
 }
