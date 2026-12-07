@@ -741,6 +741,7 @@
     $('tWidget').classList.toggle('on', !!st.settings.showWidget);
     $('tWidget').setAttribute('aria-checked', st.settings.showWidget ? 'true' : 'false');
     renderDesk();
+    renderBeside();
     const wifi = st.settings.phoneWifi !== false;
     $('tWifi').classList.toggle('on', wifi);
     $('tWifi').setAttribute('aria-checked', wifi ? 'true' : 'false');
@@ -847,6 +848,25 @@
   });
   $('tStart').addEventListener('click', function () { call('settings:set', { startWithWindows: !st.settings.startWithWindows }).then(function (s) { apply(s); }); });
   $('tWifi').addEventListener('click', function () { call('settings:set', { phoneWifi: st.settings.phoneWifi === false }).then(function (s) { apply(s); }); });
+  // The phone beside the screen: the mouse carries over to it past that edge.
+  function renderBeside() {
+    const on = st.settings.phoneBeside !== false;
+    $('tBeside').classList.toggle('on', on);
+    $('tBeside').setAttribute('aria-checked', on ? 'true' : 'false');
+    document.querySelectorAll('.besideopt').forEach(function (r) { r.classList.toggle('hidden', !on); });
+    const side = st.settings.phoneSide || 'right', spot = st.settings.phoneSpot || 'bottom';
+    $('phoneSide').querySelectorAll('button').forEach(function (b) { b.classList.toggle('on', b.dataset.v === side); });
+    $('phoneSpot').querySelectorAll('button').forEach(function (b) { b.classList.toggle('on', b.dataset.v === spot); });
+    if (!on) { $('besideMsg').textContent = 'Off'; return; }
+    call('phonebeside:state').then(function (b) {
+      const where = (spot === 'side' ? 'anywhere on the ' : spot + ' of the ') + side + ' edge';
+      $('besideMsg').textContent = !b ? '' : b.phone === 'live' ? 'Ready: push the mouse off the ' + where + '. Back the same way.' :
+        b.phone === 'starting' ? 'Connecting to your phone…' : 'Waiting for your phone (it connects over Wi-Fi once set up with the cable).';
+    });
+  }
+  $('tBeside').addEventListener('click', function () { call('settings:set', { phoneBeside: st.settings.phoneBeside === false }).then(function (s) { apply(s); }); });
+  $('phoneSide').addEventListener('click', function (e) { const b = e.target.closest('button'); if (b) call('settings:set', { phoneSide: b.dataset.v }).then(function (s) { apply(s); }); });
+  $('phoneSpot').addEventListener('click', function (e) { const b = e.target.closest('button'); if (b) call('settings:set', { phoneSpot: b.dataset.v }).then(function (s) { apply(s); }); });
   $('tWidget').addEventListener('click', function () { call('settings:set', { showWidget: !st.settings.showWidget }).then(function (s) { apply(s); }); });
   $('updCheck').addEventListener('click', function () {
     const m = $('updMsg');

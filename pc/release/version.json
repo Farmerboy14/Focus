@@ -1,6 +1,6 @@
 {
-  "version": 26,
-  "name": "1.14",
+  "version": 27,
+  "name": "1.15",
   "minBootstrap": 1,
-  "notes": "Files between your phone and PC: drag photos and files out of the phone panel's new tray onto your PC, and drop PC files on the panel, the phone screen or the widget to send them to your phone's Downloads."
+  "notes": "Your phone beside the screen: push the mouse off the bottom-right edge and it carries on across your phone (keyboard too); push back to return. New photos and screenshots from the phone pop up bottom right, ready to drag. The phone panel connects straight away."
 }

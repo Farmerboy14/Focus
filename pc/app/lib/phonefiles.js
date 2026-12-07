@@ -213,7 +213,7 @@ function makePhoneFiles(o) {
     return items.filter(function (it) { return it.kind === 'image' && !it.ready && it.size <= AUTO_BYTES; }).slice(0, AUTO_COUNT).map(function (it) { return it.id; });
   }
 
-  return { list: list, fetch: fetch, local: local, dragIcon: dragIcon, push: push, autoIds: autoIds, serial: serial, forget: function () { serialCache = { at: 0, s: '' }; } };
+  return { list: list, fetch: fetch, local: local, dragIcon: dragIcon, push: push, autoIds: autoIds, serial: serial, adb: o.adb, forget: function () { serialCache = { at: 0, s: '' }; } };
 }
 
 module.exports = { makePhoneFiles, parseList, freeName, listScript, kindOf };

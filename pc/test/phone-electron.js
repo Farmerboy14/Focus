@@ -23,7 +23,7 @@ fs.mkdirSync(path.join(sd, 'Download'), { recursive: true });
 fs.copyFileSync(path.join(__dirname, '..', 'app', 'res', 'img', 'desk_dawn.jpg'), path.join(sd, 'DCIM', 'Camera', 'PXL_20261207_181500.jpg'));
 fs.writeFileSync(path.join(sd, 'Download', 'invoice.pdf'), 'pdf');
 fs.writeFileSync(path.join(tmp, 'adb'), '#!/bin/bash\nif [ "$1" = "-s" ]; then shift 2; fi\ncase "$1" in\n' +
-  '  devices) echo "List of devices attached"; printf "192.168.1.42:5555\\tdevice\\n" ;;\n' +
+  '  devices) echo "List of devices attached"; [ -f ' + JSON.stringify(path.join(tmp, 'failwifi')) + ' ] || printf "192.168.1.42:5555\\tdevice\\n" ;;\n' +
   '  shell) shift; cmd="$*"; cmd="${cmd//\\/sdcard/' + sd.replace(/\//g, '\\/') + '}"; bash -c "$cmd" ;;\n' +
   '  pull) src="${3/\\/sdcard/' + sd.replace(/\//g, '\\/') + '}"; cp "$src" "$4" ;;\n' +
   '  push) dst="${3/\\/sdcard/' + sd.replace(/\//g, '\\/') + '}"; cp "$2" "$dst" ;;\nesac\n');
@@ -33,7 +33,7 @@ fs.writeFileSync(fake, [
   '#!/bin/sh',
   'echo "$@" >> ' + JSON.stringify(argsFile),
   'case "$*" in',
-  '  *--tcpip=*) if [ -f ' + JSON.stringify(failWifi) + ' ]; then echo "ERROR: Could not connect to 192.168.1.42:5555"; exit 1; fi ;;',
+  '  *--tcpip=*|*--serial=*) if [ -f ' + JSON.stringify(failWifi) + ' ]; then echo "ERROR: Could not connect to 192.168.1.42:5555"; exit 1; fi ;;',
   '  *--tcpip*) echo "INFO: Device IP: 192.168.1.42"; echo "INFO: Connected to 192.168.1.42:5555" ;;',
   'esac',
   'echo "INFO: Renderer: fake"', 'echo "INFO: Texture: 1080x2400"', 'exec sleep 60', ''].join('\n'));
@@ -174,7 +174,7 @@ app.whenReady().then(async function () {
     phone.open();
     await sleep(1800);
     let lines = fs.readFileSync(argsFile, 'utf8').trim().split('\n');
-    ok(lines.length === 1 && /--tcpip=192\.168\.1\.42:5555/.test(lines[0]) && !/--select-usb/.test(lines[0]), 'next time it connects straight over Wi-Fi: ' + lines[0].replace(/.*(--tcpip\S*)/, '$1'));
+    ok(lines.length === 1 && /--serial=192\.168\.1\.42:5555/.test(lines[0]) && !/--tcpip|--select-usb/.test(lines[0]), 'next time, already connected, it goes straight to the phone: ' + lines[0].replace(/.*(--serial\S*)/, '$1'));
     await phone.collapse();
     await sleep(900);
     fs.writeFileSync(argsFile, '');
@@ -185,7 +185,7 @@ app.whenReady().then(async function () {
     windowUp = true;
     await sleep(800);
     lines = fs.readFileSync(argsFile, 'utf8').trim().split('\n');
-    ok(lines.length === 2 && /--tcpip=/.test(lines[0]) && /--tcpip$/.test(lines[1]) && !/--tcpip=/.test(lines[1]), 'when Wi-Fi is off it sets it up again: ' + lines.map((l) => l.replace(/.*--max-size=\d+ ?/, '')).join(' | '));
+    ok(lines.length === 2 && /--tcpip=|--serial=/.test(lines[0]) && /--tcpip$/.test(lines[1]) && !/--tcpip=/.test(lines[1]), 'when Wi-Fi is off it sets it up again: ' + lines.map((l) => l.replace(/.*--max-size=\d+ ?/, '')).join(' | '));
     ok(phone.isOpen() && calls.filter((c) => c[0] === 'phoneown').length > 0, 'and the mirror still comes up');
     await phone.collapse();
     await sleep(700);

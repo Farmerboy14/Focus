@@ -17,6 +17,9 @@ const { makeUpdater, readVersion } = require('./lib/updater');
 const { makeLog } = require('./lib/log');
 const { makeDesktop } = require('./lib/desktop');
 const { makePhone } = require('./lib/phone');
+const { makePhoneControl } = require('./lib/phonecontrol');
+const { PhoneMouse } = require('./lib/phonemouse');
+const { makePhoneBridge } = require('./lib/phonebridge');
 const { DeskInput } = require('./lib/deskinput');
 const { makeClouds } = require('./lib/clouds');
 const { makeFlights } = require('./lib/flights');
@@ -44,7 +47,7 @@ function ui(name) { return path.join(APP_DIR, 'ui', name); }
 const PRELOAD = path.join(APP_DIR, 'preload.js');
 
 let store, model, link, watcher, server, updater, tray, desktop, phone, clouds, flights, earthMaps;
-let mainWin = null, widgetWin = null, notnowWin = null;
+let mainWin = null, widgetWin = null, notnowWin = null, phoneBridge = null;
 let quitting = false;
 let lastFg = null;
 let notnowShowing = null;     // { exe, hwnd, at }
@@ -571,6 +574,7 @@ async function checkForUpdates(manual) {
 
 function restartNow(hidden) {
   quitting = true;
+  try { phoneBridge && phoneBridge.stop(); } catch (e) { }
   try { phone && phone.quit(); } catch (e) { }
   try { desktop && desktop.quit(); } catch (e) { }
   try { store.flush(); } catch (e) { }
@@ -590,6 +594,7 @@ function restartWhenIdle() {
 
 function quit() {
   quitting = true;
+  try { phoneBridge && phoneBridge.stop(); } catch (e) { }
   try { phone && phone.quit(); } catch (e) { }
   try { desktop && desktop.quit(); } catch (e) { }
   try { store.flush(); } catch (e) { }
@@ -637,6 +642,11 @@ function setupIpc() {
   });
   handle('settings:set', function (a) {
     if (typeof a.startWithWindows === 'boolean') { model.settings.startWithWindows = a.startWithWindows; applyLoginItem(); }
+    if (typeof a.phoneBeside === 'boolean') model.settings.phoneBeside = a.phoneBeside;
+    if (a.phoneSide === 'left' || a.phoneSide === 'right') model.settings.phoneSide = a.phoneSide;
+    if (['top', 'middle', 'bottom', 'side'].indexOf(a.phoneSpot) >= 0) model.settings.phoneSpot = a.phoneSpot;
+    if (Number.isFinite(a.phoneSpeed) && a.phoneSpeed >= 0.4 && a.phoneSpeed <= 3) model.settings.phoneSpeed = a.phoneSpeed;
+    if (phoneBridge && ('phoneBeside' in a || 'phoneSide' in a || 'phoneSpot' in a)) phoneBridge.refresh();
     if (typeof a.showWidget === 'boolean') { model.settings.showWidget = a.showWidget; if (!a.showWidget && phone) phone.collapse(); setWidget(a.showWidget); }
     let desk = false;
     if (typeof a.desktop === 'boolean') { model.settings.desktop = a.desktop; desk = true; }
@@ -742,6 +752,7 @@ function setupIpc() {
   handle('desk:cloudinfo', function () { return clouds ? clouds.info() : { live: false, at: 0 }; });
   handle('flights:get', function (known) { return flights && model.settings.desktop ? flights.get(known) : {}; });
   handle('flights:detail', function (a) { return flights ? flights.detail(a && a.hex, a && a.callsign, !!(a && a.liveOnly)) : { error: 'off' }; });
+  handle('phonebeside:state', function () { return phoneBridge ? phoneBridge.state() : null; });
   handle('desk:action', function (a) {
     a = a || {};
     if (a.what === 'phone') { if (phone) phone.open(); }
@@ -847,6 +858,16 @@ function init() {
     }
   });
   setTimeout(safe(function () { phone.prepare(); }), 3000);
+  // The phone beside the monitor: the mouse and keyboard carry over to it, and its new files pop up beside it.
+  const phoneControl = makePhoneControl({
+    scrcpy: phone.find, adb: phone.files.adb, serial: phone.files.serial, log: log,
+    settings: function () { return model.settings; }, save: function () { store.save(); }
+  });
+  phoneBridge = makePhoneBridge({
+    electron: electron, control: phoneControl, mouse: new PhoneMouse(log, USER_DIR), files: phone.files, log: log,
+    settings: function () { return model.settings; }, baseWeb: baseWeb, uiFile: ui
+  });
+  phoneBridge.start();
   ['display-added', 'display-removed', 'display-metrics-changed'].forEach(function (ev) {
     screen.on(ev, safe(function () { desktop.displaysChanged(); }));
   });

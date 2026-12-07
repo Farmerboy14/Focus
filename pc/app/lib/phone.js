@@ -163,11 +163,12 @@ function makePhone(o) {
     return st.phoneAddr ? ['wifi'].concat(p) : p;
   }
 
-  function scrcpyArgs(rect, kind) {
+  function scrcpyArgs(rect, kind, ready) {
     const args = ['--window-title=' + TITLE, '--window-borderless', '--no-audio',
       '--window-x=' + rect.x, '--window-y=' + rect.y, '--window-width=' + rect.width, '--window-height=' + rect.height,
       '--max-size=' + Math.max(rect.width, rect.height)];
-    if (kind === 'wifi') args.push('--tcpip=' + settings().phoneAddr);
+    // already connected (Focus keeps the line to the phone open): straight to it, no Wi-Fi setup step
+    if (kind === 'wifi') args.push(ready ? '--serial=' + settings().phoneAddr : '--tcpip=' + settings().phoneAddr);
     if (kind === 'setup') args.push('--tcpip');
     if (kind === 'setupusb') args.push('--select-usb', '--tcpip');
     return args.filter(function (a) { return dropped.indexOf(a.split('=')[0]) < 0; });
@@ -188,9 +189,12 @@ function makePhone(o) {
     const exe = await findScrcpy();
     if (state !== 'opening' && state !== 'open') return;
     if (!exe) { status('missing', 'Focus couldn\'t find scrcpy on this PC.'); return; }
-    status('waking', 'Waking your phone…', { detail: kind === 'wifi' ? 'Over Wi-Fi' : kind.indexOf('setup') === 0 ? 'Setting up Wi-Fi' : '' });
+    status('waking', 'Waking your phone…', { detail: kind.indexOf('setup') === 0 ? 'Setting up Wi-Fi' : '' });
     const rect = physical(stage, geo.screen);
-    const args = scrcpyArgs(rect, kind);
+    let ready = false;
+    if (kind === 'wifi') { try { const sv = await files.serial(); ready = !sv.error && sv.serial === settings().phoneAddr; } catch (e) { } }
+    if (state !== 'opening' && state !== 'open') return;
+    const args = scrcpyArgs(rect, kind, ready);
     let c;
     try {
       // Through cmd so scrcpy's console stays hidden but its window shows (like scrcpy-noconsole.vbs).

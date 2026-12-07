@@ -1,0 +1,120 @@
+'use strict';
+// The mouse and keyboard on the phone: scrcpy's control messages byte for byte, a whole session against a fake
+// phone (fake adb + a socket standing in for scrcpy's server), and the key and edge logic in phonebridge.js.
+const assert = require('assert');
+const fs = require('fs');
+const net = require('net');
+const os = require('os');
+const path = require('path');
+const { test, run } = require('./harness');
+const C = require('../app/lib/phonecontrol');
+const B = require('../app/lib/phonebridge');
+
+test('UHID create, input and destroy are laid out like scrcpy 3.x', () => {
+  const c = C.uhidCreate(2, 'Focus mouse', Buffer.from([1, 2, 3]));
+  assert.deepStrictEqual([...c.slice(0, 8)], [12, 0, 2, 0, 0, 0, 0, 11]);
+  assert.strictEqual(c.slice(8, 19).toString(), 'Focus mouse');
+  assert.deepStrictEqual([...c.slice(19)], [0, 3, 1, 2, 3]);
+  assert.deepStrictEqual([...C.uhidInput(2, [1, 0xFF, 5, 0, 0])], [13, 0, 2, 0, 5, 1, 0xFF, 5, 0, 0]);
+  assert.deepStrictEqual([...C.uhidDestroy(1)], [14, 0, 1]);
+});
+
+test('the mouse descriptor is scrcpy\'s (5-byte reports); the keyboard sends 8-byte reports', () => {
+  assert.strictEqual(C.MOUSE_DESC[0], 0x05);
+  assert.strictEqual(C.MOUSE_DESC[C.MOUSE_DESC.length - 1], 0xC0);
+  assert.strictEqual(C.KEYBOARD_DESC.length > 40, true);
+});
+
+test('big movements are split into steps the phone accepts', () => {
+  const r = C.mouseReports(1, 300, -20, 2, 0);
+  assert.deepStrictEqual(r.map((x) => [x[1] << 24 >> 24, x[2] << 24 >> 24]), [[127, -20], [127, 0], [46, 0]]);
+  assert.ok(r.every((x) => x[0] === 1), 'buttons held through every step');
+  assert.strictEqual(r[0][3], 2); assert.strictEqual(r[1][3], 0, 'the wheel only once');
+  assert.deepStrictEqual(C.mouseReports(0, 0, 0, -1, 0), [[0, 0, 0, 0xFF, 0]]);
+});
+
+test('keys: letters, shift, the numpad Enter, and letting go', () => {
+  const kb = B.makeKeyboard();
+  assert.deepStrictEqual(kb.event(0xA0, false, true), { mods: 0x02, keys: [] });          // left shift
+  assert.deepStrictEqual(kb.event(0x41, false, true), { mods: 0x02, keys: [0x04] });      // A
+  assert.deepStrictEqual(kb.event(0x31, false, true), { mods: 0x02, keys: [0x04, 0x1E] }); // 1
+  assert.deepStrictEqual(kb.event(0x41, false, false), { mods: 0x02, keys: [0x1E] });
+  assert.deepStrictEqual(kb.event(0xA0, false, false), { mods: 0, keys: [0x1E] });
+  assert.deepStrictEqual(kb.event(0x0D, true, true).keys, [0x1E, 0x58], 'numpad Enter');
+  assert.deepStrictEqual(kb.event(0x12, true, true).mods, 0x40, 'right Alt');
+  assert.strictEqual(kb.event(0xFF, false, true), null, 'unknown keys are ignored');
+  kb.reset();
+  assert.deepStrictEqual(kb.event(0x30, false, true), { mods: 0, keys: [0x27] });         // 0
+});
+
+test('the edge beside the phone: the rightmost screen\'s right edge, the bottom of it', () => {
+  const displays = [{ bounds: { x: -1920, y: 0, width: 1920, height: 1080 } }, { bounds: { x: 0, y: 0, width: 1920, height: 1080 } }];
+  const z = B.zoneFor(displays, 'right', 'bottom', (r) => r);
+  assert.deepStrictEqual([z.edgeX, z.y1, z.y2, z.cx, z.cy], [1919, 486, 1079, 960, 540]);
+  const l = B.zoneFor(displays, 'left', 'side', (r) => r);
+  assert.deepStrictEqual([l.edgeX, l.y1, l.y2], [-1920, 0, 1079]);
+  const scaled = B.zoneFor([{ bounds: { x: 0, y: 0, width: 1536, height: 864 } }], 'right', 'top', (r) => ({ x: r.x * 1.25, y: r.y * 1.25, width: r.width * 1.25, height: r.height * 1.25 }));
+  assert.deepStrictEqual([scaled.edgeX, scaled.y1, scaled.y2], [1919, 0, 593], 'in real pixels at 125%');
+});
+
+test('a whole session against a fake phone: server pushed and started, then a virtual mouse and keyboard', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'focus-pc-'));
+  const got = [];
+  let conns = 0;
+  const server = net.createServer(function (so) {
+    conns++;
+    if (conns < 2) { so.destroy(); return; }            // not listening yet the first time, like the real server
+    so.write(Buffer.from([0]));                         // the dummy byte
+    so.on('data', (d) => got.push(d));
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const port = server.address().port;
+  const calls = path.join(tmp, 'calls.txt');
+  const adb = path.join(tmp, 'adb');
+  fs.writeFileSync(adb, `#!/bin/bash
+echo "$@" >> "${calls}"
+if [ "$1" = "-s" ]; then shift 2; fi
+case "$1" in
+  push) exit 0 ;;
+  forward) echo ${port} ;;
+  shell) case "$2" in input*) exit 0 ;; *) sleep 30 ;; esac ;;
+esac
+`);
+  fs.chmodSync(adb, 0o755);
+  const scrcpy = path.join(tmp, 'scrcpy');
+  fs.writeFileSync(scrcpy, '#!/bin/bash\necho "scrcpy 3.3.4 <https://github.com/Genymobile/scrcpy>"\n');
+  fs.chmodSync(scrcpy, 0o755);
+  fs.writeFileSync(path.join(tmp, 'scrcpy-server'), 'jar');
+  const settings = {};
+  const logs = [];
+  const ctl = C.makePhoneControl({
+    scrcpy: async () => scrcpy, adb: async () => adb, serial: async () => ({ serial: '192.168.1.172:5555' }),
+    log: (m) => logs.push(m), settings: () => settings, save: () => {}
+  });
+  const states = [];
+  ctl.onState((s) => states.push(s));
+  assert.strictEqual(await ctl.start(), true, logs.join('\n'));
+  assert.strictEqual(settings.scrcpyVersion, '3.3.4', 'learned the version');
+  const c = fs.readFileSync(calls, 'utf8');
+  assert.ok(/push .*scrcpy-server \/data\/local\/tmp\/focus-scrcpy-server\.jar/.test(c), c);
+  assert.ok(/forward tcp:0 localabstract:scrcpy_[0-9a-f]{8}/.test(c));
+  assert.ok(/com\.genymobile\.scrcpy\.Server 3\.3\.4 scid=[0-9a-f]{8} .*video=false audio=false control=true tunnel_forward=true/.test(c), c);
+  ctl.mouse(10, -5, 1);
+  ctl.keys(0x02, [0x04]);
+  ctl.release();
+  await new Promise((r) => setTimeout(r, 300));
+  const all = Buffer.concat(got);
+  // two UHID creates (mouse id 2, keyboard id 1), then reports
+  assert.strictEqual(all[0], 12); assert.strictEqual(all.readUInt16BE(1), 2);
+  const second = all.indexOf(Buffer.from('Focus keyboard')) - 8;
+  assert.strictEqual(all[second], 12); assert.strictEqual(all.readUInt16BE(second + 1), 1);
+  const reports = all.slice(all.lastIndexOf(Buffer.from([13, 0, 2, 0, 5, 1])));
+  assert.deepStrictEqual([...reports.slice(0, 10)], [13, 0, 2, 0, 5, 1, 10, 0xFB, 0, 0], 'left button held, moved 10, -5');
+  assert.ok(all.indexOf(Buffer.from([13, 0, 1, 0, 8, 0x02, 0, 0x04, 0, 0, 0, 0, 0])) > 0, 'shift + A');
+  assert.ok(all.indexOf(Buffer.from([13, 0, 1, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0])) > 0, 'and everything let go');
+  assert.deepStrictEqual(states.slice(0, 2), ['starting', 'live']);
+  ctl.stop();
+  server.close();
+});
+
+run();

@@ -1,0 +1,249 @@
+'use strict';
+// The phone beside the monitor, as if it were another screen. Push the mouse past the edge where the phone sits and
+// the pointer carries on across the phone (phonemouse.js watches the mouse; phonecontrol.js drives the phone's
+// virtual mouse and keyboard). The line to the phone stays open in the background, so crossing over is instant.
+// New photos, screenshots and downloads on the phone pop up in a small stack in that corner of the screen, ready to
+// drag onto the PC (fresh.html).
+const path = require('path');
+
+// Windows virtual-key codes to USB HID keyboard usages.
+const VK = {};
+for (let i = 0; i < 26; i++) VK[0x41 + i] = 0x04 + i;                 // A-Z
+for (let i = 1; i <= 9; i++) VK[0x30 + i] = 0x1D + i;                 // 1-9
+VK[0x30] = 0x27;                                                       // 0
+for (let i = 0; i < 12; i++) VK[0x70 + i] = 0x3A + i;                 // F1-F12
+for (let i = 1; i <= 9; i++) VK[0x60 + i] = 0x58 + i;                 // numpad 1-9
+Object.assign(VK, {
+  0x0D: 0x28, 0x1B: 0x29, 0x08: 0x2A, 0x09: 0x2B, 0x20: 0x2C, 0xBD: 0x2D, 0xBB: 0x2E, 0xDB: 0x2F, 0xDD: 0x30, 0xDC: 0x31,
+  0xBA: 0x33, 0xDE: 0x34, 0xC0: 0x35, 0xBC: 0x36, 0xBE: 0x37, 0xBF: 0x38, 0x14: 0x39, 0x2C: 0x46, 0x91: 0x47, 0x13: 0x48,
+  0x2D: 0x49, 0x24: 0x4A, 0x21: 0x4B, 0x2E: 0x4C, 0x23: 0x4D, 0x22: 0x4E, 0x27: 0x4F, 0x25: 0x50, 0x28: 0x51, 0x26: 0x52,
+  0x90: 0x53, 0x6F: 0x54, 0x6A: 0x55, 0x6D: 0x56, 0x6B: 0x57, 0x60: 0x62, 0x6E: 0x63, 0x5D: 0x65, 0xE2: 0x64
+});
+// Modifier keys: their bit in the report's first byte.
+const MOD = { 0xA2: 0x01, 0xA0: 0x02, 0xA4: 0x04, 0x5B: 0x08, 0xA3: 0x10, 0xA1: 0x20, 0xA5: 0x40, 0x5C: 0x80, 0x11: 0x01, 0x10: 0x02, 0x12: 0x04 };
+
+/** Keeps track of held keys and turns each key event into the next keyboard report. */
+function makeKeyboard() {
+  let mods = 0, keys = [];
+  return {
+    event: function (vk, ext, isDown) {
+      if (MOD[vk] != null) {
+        // the generic Ctrl/Alt with the extended flag are the right-hand ones
+        let bit = MOD[vk];
+        if ((vk === 0x11 || vk === 0x12) && ext) bit <<= 4;
+        mods = isDown ? (mods | bit) : (mods & ~bit);
+        return { mods: mods, keys: keys.slice() };
+      }
+      let code = VK[vk];
+      if (vk === 0x0D && ext) code = 0x58;                 // the numpad's Enter
+      if (code == null) return null;
+      const at = keys.indexOf(code);
+      if (isDown && at < 0) { keys.push(code); if (keys.length > 6) keys.shift(); }
+      if (!isDown && at >= 0) keys.splice(at, 1);
+      return { mods: mods, keys: keys.slice() };
+    },
+    reset: function () { mods = 0; keys = []; }
+  };
+}
+
+/** The strip of the screen's edge beside the phone, in real pixels. */
+function zoneFor(displays, side, spot, toPhysical) {
+  if (!displays.length) return null;
+  const d = displays.slice().sort(function (a, b) {
+    return side === 'left' ? a.bounds.x - b.bounds.x : (b.bounds.x + b.bounds.width) - (a.bounds.x + a.bounds.width);
+  })[0];
+  const p = toPhysical(d.bounds);
+  const band = { top: [0, 0.55], middle: [0.25, 0.75], bottom: [0.45, 1], side: [0, 1] }[spot] || [0.45, 1];
+  return {
+    side: side === 'left' ? 'left' : 'right',
+    edgeX: side === 'left' ? p.x : p.x + p.width - 1,
+    y1: Math.round(p.y + p.height * band[0]), y2: Math.round(p.y + p.height * band[1]) - 1,
+    cx: Math.round(p.x + p.width / 2), cy: Math.round(p.y + p.height / 2),
+    display: d
+  };
+}
+
+function makePhoneBridge(o) {
+  // o: { electron, control, mouse (PhoneMouse), files (phonefiles), log, settings(), baseWeb(), uiFile() }
+  const { screen, BrowserWindow, ipcMain } = o.electron;
+  const kb = makeKeyboard();
+  let on = false, zone = null, retry = null, aliveTimer = null, onPhone = false, rx = 0, ry = 0, wheelRest = 0, panRest = 0;
+  let fresh = null, freshTimer = null, seen = 0, freshItems = [];
+
+  function settings() { return o.settings(); }
+  function wanted() { return process.platform === 'win32' && settings().phoneBeside !== false; }
+  function physical(r) { try { return screen.dipToScreenRect ? screen.dipToScreenRect(null, r) : r; } catch (e) { return r; } }
+
+  function placeZone() {
+    zone = zoneFor(screen.getAllDisplays(), settings().phoneSide || 'right', settings().phoneSpot || 'bottom', physical);
+    if (zone) o.mouse.zone({ side: zone.side, edgeX: zone.edgeX, y1: zone.y1, y2: zone.y2, cx: zone.cx, cy: zone.cy, phoneW: 1280 });
+  }
+
+  function speed() { const s = Number(settings().phoneSpeed); return s > 0.2 && s < 4 ? s : 1; }
+
+  o.mouse.on('line', function (line) {
+    const p = line.split(' ');
+    switch (p[0]) {
+      case 'enter':
+        onPhone = true; rx = 0; ry = 0; wheelRest = 0; panRest = 0;
+        kb.reset();
+        o.control.wake();
+        // start at the phone's near edge, so the pointer seems to carry straight on from the PC
+        o.control.mouse(zone && zone.side === 'left' ? 4000 : -4000, 0, 0);
+        clearInterval(aliveTimer);
+        aliveTimer = setInterval(function () { if (o.control.state() === 'live') o.mouse.alive(); else o.mouse.leave(); }, 700);
+        o.mouse.alive();
+        break;
+      case 'm': {
+        const k = speed();
+        rx += Number(p[1]) * k; ry += Number(p[2]) * k;
+        const dx = Math.trunc(rx), dy = Math.trunc(ry);
+        rx -= dx; ry -= dy;
+        if (dx || dy) o.control.mouse(dx, dy);
+        break;
+      }
+      case 'b': o.control.mouse(0, 0, Number(p[1]) | 0); break;
+      case 'w': {
+        wheelRest += Number(p[1]) / 120;
+        const n = Math.trunc(wheelRest);
+        if (n) { wheelRest -= n; o.control.mouse(0, 0, null, n, 0); }
+        break;
+      }
+      case 'h': {
+        panRest += Number(p[1]) / 120;
+        const n = Math.trunc(panRest);
+        if (n) { panRest -= n; o.control.mouse(0, 0, null, 0, n); }
+        break;
+      }
+      case 'k': {
+        const r = kb.event(Number(p[1]), p[2] === '1', p[3] === 'd');
+        if (r) o.control.keys(r.mods, r.keys);
+        break;
+      }
+      case 'leave':
+        onPhone = false;
+        clearInterval(aliveTimer); aliveTimer = null;
+        kb.reset();
+        o.control.release();
+        if (p[1] && p[1] !== 'edge') o.log('phone mouse: back on the PC (' + p[1] + ')');
+        showFresh();
+        break;
+    }
+  });
+
+  o.control.onState(function (s, why) {
+    o.mouse.arm(s === 'live');
+    if (s === 'live') startFresh();
+    if (s === 'off') {
+      stopFresh();
+      if (on) { clearTimeout(retry); retry = setTimeout(connect, why === 'no scrcpy' || why === 'no adb' ? 120000 : 20000); }
+    }
+  });
+
+  function connect() { if (on) o.control.start(); }
+
+  function start() {
+    if (!wanted() || on) return;
+    on = true;
+    o.mouse.start();
+    placeZone();
+    setTimeout(connect, 4000);   // let Focus finish starting first
+  }
+  function stop() {
+    if (!on) return;
+    on = false;
+    clearTimeout(retry);
+    o.mouse.arm(false);
+    o.mouse.stop();
+    o.control.stop();
+    stopFresh();
+  }
+
+  // ---------- new files from the phone, in that corner of the screen ----------
+
+  function startFresh() {
+    clearInterval(freshTimer);
+    seen = 0;
+    look();
+    freshTimer = setInterval(look, 6000);
+  }
+  function stopFresh() { clearInterval(freshTimer); freshTimer = null; }
+
+  let looking = false;
+  async function look() {
+    if (looking || !o.files || o.control.state() !== 'live') return;
+    looking = true;
+    try {
+      const r = await o.files.list();
+      if (!r.items || !r.items.length) return;
+      const newest = r.items[0].mtime;
+      if (!seen) { seen = newest; return; }             // what was already there when Focus connected isn't news
+      const fresh2 = r.items.filter(function (it) { return it.mtime > seen; });
+      if (!fresh2.length) return;
+      seen = newest;
+      for (const it of fresh2.slice(0, 4).reverse()) {
+        const f = await o.files.fetch(it.id);
+        if (f.item) addFresh(f.item);
+      }
+    } catch (e) { o.log('phone files: ' + e.message); }
+    finally { looking = false; }
+  }
+
+  function freshWin() {
+    if (fresh && !fresh.isDestroyed()) return fresh;
+    fresh = new BrowserWindow({
+      width: 300, height: 120, show: false, frame: false, transparent: true, resizable: false, alwaysOnTop: true, skipTaskbar: true,
+      focusable: false, hasShadow: false, backgroundColor: '#00000000', title: 'From your phone', webPreferences: o.baseWeb()
+    });
+    fresh.setAlwaysOnTop(true, 'pop-up-menu');
+    fresh.loadFile(o.uiFile('fresh.html'));
+    fresh.on('closed', function () { fresh = null; });
+    return fresh;
+  }
+
+  function placeFresh() {
+    const w = freshWin();
+    const d = zone ? zone.display : screen.getPrimaryDisplay();
+    const wa = d.workArea;
+    const n = Math.max(1, freshItems.length);
+    const h = Math.min(wa.height - 40, 24 + n * 92);
+    const x = (settings().phoneSide === 'left') ? wa.x + 16 : wa.x + wa.width - 300 - 16;
+    w.setBounds({ x: x, y: wa.y + wa.height - h - 16, width: 300, height: h });
+  }
+
+  function addFresh(item) {
+    freshItems = freshItems.filter(function (f) { return f.id !== item.id; });
+    freshItems.unshift(Object.assign({ at: Date.now() }, item));
+    freshItems = freshItems.slice(0, 4);
+    if (!onPhone) showFresh();
+  }
+
+  function showFresh() {
+    freshItems = freshItems.filter(function (f) { return Date.now() - f.at < 5 * 60000; });
+    if (!freshItems.length) { if (fresh && !fresh.isDestroyed()) fresh.hide(); return; }
+    const w = freshWin();
+    placeFresh();
+    const go = function () { w.webContents.send('fresh:items', freshItems); w.showInactive(); };
+    if (w.webContents.isLoading()) w.webContents.once('did-finish-load', go); else go();
+  }
+
+  ipcMain.handle('fresh:dismiss', function (e, id) {
+    freshItems = id ? freshItems.filter(function (f) { return f.id !== id; }) : [];
+    showFresh();
+    return true;
+  });
+
+  screen.on('display-metrics-changed', function () { if (on) placeZone(); });
+  screen.on('display-added', function () { if (on) placeZone(); });
+  screen.on('display-removed', function () { if (on) placeZone(); });
+
+  return {
+    start: start,
+    stop: stop,
+    /** Settings changed: on/off, side, spot. */
+    refresh: function () { if (wanted()) { start(); placeZone(); } else stop(); },
+    state: function () { return { on: on, phone: o.control.state(), onPhone: onPhone }; }
+  };
+}
+
+module.exports = { makePhoneBridge, makeKeyboard, zoneFor, VK, MOD };

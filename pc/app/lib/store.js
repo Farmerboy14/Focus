@@ -14,7 +14,7 @@ function defaults() {
     yt: { day: '', usedSec: 0 },
     seen: {},
     steps: {},
-    settings: { startWithWindows: true, showWidget: true, widget: null, desktop: true, deskSide: 'right', deskStyle: 'live', deskSecond: 'day', theme: 'night', themePhotoAt: 0, baseAt: '', planAt: 0, origWall: null, phoneWifi: true, phoneAddr: '' },
+    settings: { startWithWindows: true, showWidget: true, widget: null, desktop: true, deskSide: 'right', deskStyle: 'live', deskSecond: 'day', theme: 'night', themePhotoAt: 0, baseAt: '', planAt: 0, phoneBeside: true, phoneSide: 'right', phoneSpot: 'bottom', phoneSpeed: 1, origWall: null, phoneWifi: true, phoneAddr: '' },
     pair: { code: '', lastId: '' }
   };
 }
@@ -77,6 +77,11 @@ function sanitize(raw) {
     if (Number.isFinite(raw.settings.themePhotoAt)) d.settings.themePhotoAt = raw.settings.themePhotoAt;
     if (typeof raw.settings.baseAt === 'string') d.settings.baseAt = raw.settings.baseAt.slice(0, 40);
     if (Number.isFinite(raw.settings.planAt)) d.settings.planAt = raw.settings.planAt;
+    if (typeof raw.settings.phoneBeside === 'boolean') d.settings.phoneBeside = raw.settings.phoneBeside;
+    if (raw.settings.phoneSide === 'left' || raw.settings.phoneSide === 'right') d.settings.phoneSide = raw.settings.phoneSide;
+    if (['top', 'middle', 'bottom', 'side'].indexOf(raw.settings.phoneSpot) >= 0) d.settings.phoneSpot = raw.settings.phoneSpot;
+    if (Number.isFinite(raw.settings.phoneSpeed) && raw.settings.phoneSpeed >= 0.4 && raw.settings.phoneSpeed <= 3) d.settings.phoneSpeed = raw.settings.phoneSpeed;
+    if (typeof raw.settings.scrcpyVersion === 'string') { d.settings.scrcpyVersion = raw.settings.scrcpyVersion.slice(0, 20); d.settings.scrcpyVersionOf = String(raw.settings.scrcpyVersionOf || '').slice(0, 400); }
     if (typeof raw.settings.phoneAddr === 'string' && /^[0-9.]{7,15}:\d{1,5}$/.test(raw.settings.phoneAddr)) d.settings.phoneAddr = raw.settings.phoneAddr;
     if (typeof raw.settings.scrcpyPath === 'string') d.settings.scrcpyPath = raw.settings.scrcpyPath.slice(0, 1000);
     if (Number.isFinite(raw.settings.phoneAspect) && raw.settings.phoneAspect > 0.2 && raw.settings.phoneAspect < 1) d.settings.phoneAspect = raw.settings.phoneAspect;

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'">
+<title>From your phone</title>
+<link rel="stylesheet" href="base.css">
+<style>
+  /* New photos, screenshots and downloads from the phone beside the screen: drag one onto the PC. */
+  html, body { background: transparent; }
+  .stack { position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; gap: 8px; padding: 4px; }
+  .card { position: relative; display: grid; grid-template-columns: 68px minmax(0, 1fr) 24px; align-items: center; gap: 12px; height: 84px; padding: 8px 10px 8px 8px;
+    border-radius: 16px; background-color: rgba(24, 25, 29, .94); border: 1px solid rgba(255, 255, 255, .12); box-shadow: 0 10px 30px rgba(0, 0, 0, .35);
+    cursor: grab; animation: rise .45s var(--spring) both; }
+  .card:hover { border-color: rgba(var(--ice-rgb), .6); }
+  @keyframes rise { from { opacity: 0; transform: translateY(16px) scale(.97); } }
+  .pic { width: 68px; height: 68px; border-radius: 11px; background: rgba(255, 255, 255, .07) center / cover no-repeat; display: grid; place-items: center;
+    font-family: var(--mono); font-size: 10px; letter-spacing: .08em; color: var(--muted); text-transform: uppercase; }
+  .pic.has { color: transparent; }
+  .txt { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+  .name { font-size: 13px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sub { font-family: var(--mono); font-size: 10px; letter-spacing: .1em; color: var(--muted); }
+  .x { width: 24px; height: 24px; border-radius: 7px; display: grid; place-items: center; color: var(--muted); align-self: start; }
+  .x:hover { background: rgba(255, 255, 255, .1); color: var(--ink); }
+  .x svg { width: 12px; height: 12px; }
+</style>
+</head>
+<body>
+<div class="stack" id="stack"></div>
+<script src="palette.js"></script>
+<script src="fresh.js"></script>
+</body>
+</html>

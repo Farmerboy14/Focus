@@ -59,9 +59,13 @@
     setTimeout(fin, 700);
   }
 
+  // A short wait shows just the black screen; "Waking your phone…" only appears if it takes a while.
+  let msgTimer = 0;
   function setMsg(s) {
     const msg = $('msg');
-    msg.classList.toggle('hidden', s.kind === 'live');
+    clearTimeout(msgTimer);
+    msg.classList.toggle('hidden', s.kind === 'live' || s.kind === 'waking');
+    if (s.kind === 'waking') msgTimer = setTimeout(function () { msg.classList.remove('hidden'); }, 1200);
     $('msgT').textContent = s.message || '';
     $('msgD').textContent = s.detail || '';
     $('msgStar').classList.toggle('hidden', s.kind !== 'waking');
