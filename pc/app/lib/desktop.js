@@ -308,7 +308,10 @@ function makeDesktop(o) {
     if (!w || !w.phys || !w.hwnd || w.win.isDestroyed()) return;
     const p = w.phys;
     const r = await o.watcher.request('deskfit', [w.hwnd, p.x, p.y, p.width, p.height]);
-    if (r && r.fixed) log('desktop: the live layer didn\'t cover the screen (' + JSON.stringify(r.was) + ', wanted ' + [p.x, p.y, p.width, p.height].join(',') + '), now ' + JSON.stringify(r.now));
+    if (r && r.fixed) {
+      const line = 'desktop: the live layer didn\'t cover the screen (' + JSON.stringify(r.was) + ', wanted ' + [p.x, p.y, p.width, p.height].join(',') + '), now ' + JSON.stringify(r.now);
+      if (line !== w.fitLog) { w.fitLog = line; log(line); }
+    }
   }
 
   async function checkLive() {

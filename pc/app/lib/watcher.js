@@ -43,8 +43,14 @@ public static class FocusDesk {
   [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] static extern IntPtr SetLong(IntPtr h, int i, IntPtr v);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool SystemParametersInfo(uint a, uint p, string v, uint f);
+  [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h, out FocusWin.RECT r);
+  [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h, ref POINT p);
 
   const int GWL_STYLE = -16, GWL_EXSTYLE = -20;
+  // a normal window's frame: caption, the (invisible on Windows 10/11) resize border, and edges
+  const long FRAME = 0x00C00000L | 0x00040000L | 0x00080000L | 0x00020000L | 0x00010000L | 0x00800000L | 0x00400000L;
+  const long EX_FRAME = 0x1L | 0x100L | 0x200L | 0x20000L;
+  const uint SWP_FRAMECHANGED = 0x20;
   const long WS_CHILD = 0x40000000L, WS_POPUP = 0x80000000L, WS_EX_NOREDIRECTIONBITMAP = 0x00200000L;
   const uint SWP_NOSIZE = 0x1, SWP_NOMOVE = 0x2, SWP_NOZORDER = 0x4, SWP_NOACTIVATE = 0x10, SWP_SHOWWINDOW = 0x40;
   static readonly IntPtr BOTTOM = new IntPtr(1);
@@ -65,10 +71,29 @@ public static class FocusDesk {
   static string ClassOf(IntPtr h) { var sb = new StringBuilder(256); GetClassName(h, sb, 256); return sb.ToString(); }
   static string Res(string mode, string why) { return "{\"mode\":\"" + mode + "\",\"why\":\"" + Esc(why) + "\"}"; }
 
+  /**
+   * Takes away the window's frame. Inside Explorer's wallpaper layer Windows draws a normal window's invisible
+   * resize border (about 7 px on the left, right and bottom), which leaves a strip of the plain wallpaper showing.
+   */
+  static void Bare(IntPtr me) {
+    long st = GetLong(me, GWL_STYLE).ToInt64(), ex = GetLong(me, GWL_EXSTYLE).ToInt64();
+    if ((st & FRAME) != 0) SetLong(me, GWL_STYLE, new IntPtr(st & ~FRAME));
+    if ((ex & EX_FRAME) != 0) SetLong(me, GWL_EXSTYLE, new IntPtr(ex & ~EX_FRAME));
+    SetWindowPos(me, IntPtr.Zero, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+  }
+
+  /** Where the window's drawable area (not its frame) is on screen. */
+  static FocusWin.RECT ClientOnScreen(IntPtr me) {
+    FocusWin.RECT c; GetClientRect(me, out c);
+    POINT o; o.X = 0; o.Y = 0; ClientToScreen(me, ref o);
+    FocusWin.RECT r; r.Left = o.X; r.Top = o.Y; r.Right = o.X + (c.Right - c.Left); r.Bottom = o.Y + (c.Bottom - c.Top);
+    return r;
+  }
+
   static void Place(IntPtr me, IntPtr parent, IntPtr after, int x, int y, int w, int h) {
     POINT p; p.X = x; p.Y = y;
     ScreenToClient(parent, ref p);
-    uint f = SWP_NOACTIVATE | SWP_SHOWWINDOW;
+    uint f = SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_FRAMECHANGED;
     if (after == IntPtr.Zero) f |= SWP_NOZORDER;
     SetWindowPos(me, after, p.X, p.Y, w, h, f);
   }
@@ -94,6 +119,7 @@ public static class FocusDesk {
       }, IntPtr.Zero);
       if (worker != IntPtr.Zero) {
         if (SetParent(me, worker) == IntPtr.Zero && GetAncestor(me, 1) != worker) return Res("none", "SetParent failed");
+        Bare(me);
         Place(me, worker, IntPtr.Zero, x, y, w, h);
         return Res("classic", "");
       }
@@ -104,6 +130,7 @@ public static class FocusDesk {
     long st = GetLong(me, GWL_STYLE).ToInt64();
     SetLong(me, GWL_STYLE, new IntPtr((st & ~WS_POPUP) | WS_CHILD));
     if (SetParent(me, pm) == IntPtr.Zero && GetAncestor(me, 1) != pm) return Res("none", "SetParent failed");
+    Bare(me);
     Place(me, pm, def, x, y, w, h);
     IntPtr ww = FindWindowEx(pm, IntPtr.Zero, "WorkerW", null);
     if (ww != IntPtr.Zero) SetWindowPos(ww, BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
@@ -118,13 +145,19 @@ public static class FocusDesk {
     Aware();
     IntPtr me = new IntPtr(hwnd);
     if (!IsWindow(me)) return "{\"ok\":false}";
-    FocusWin.RECT r;
-    FocusWin.GetWindowRect(me, out r);
+    FocusWin.RECT r = ClientOnScreen(me);
     if (r.Left == x && r.Top == y && r.Right - r.Left == w && r.Bottom - r.Top == h) return "{\"ok\":true}";
     IntPtr parent = GetAncestor(me, 1);
+    Bare(me);
     Place(me, parent, IntPtr.Zero, x, y, w, h);
-    FocusWin.RECT n;
-    FocusWin.GetWindowRect(me, out n);
+    FocusWin.RECT n = ClientOnScreen(me);
+    if (n.Left != x || n.Top != y || n.Right - n.Left != w || n.Bottom - n.Top != h) {
+      // still a frame Windows won't drop: make the window bigger by exactly that much, so its inside covers the screen
+      FocusWin.RECT wr; FocusWin.GetWindowRect(me, out wr);
+      int dl = n.Left - wr.Left, dt = n.Top - wr.Top, dr = wr.Right - n.Right, db = wr.Bottom - n.Bottom;
+      Place(me, parent, IntPtr.Zero, x - dl, y - dt, w + dl + dr, h + dt + db);
+      n = ClientOnScreen(me);
+    }
     return "{\"ok\":true,\"fixed\":true,\"was\":[" + r.Left + "," + r.Top + "," + (r.Right - r.Left) + "," + (r.Bottom - r.Top) + "],\"now\":[" +
       n.Left + "," + n.Top + "," + (n.Right - n.Left) + "," + (n.Bottom - n.Top) + "]}";
   }

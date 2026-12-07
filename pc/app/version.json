@@ -1,6 +1,6 @@
 {
-  "version": 22,
-  "name": "1.13.1",
+  "version": 23,
+  "name": "1.13.2",
   "minBootstrap": 1,
-  "notes": "Your PC moves to the new planned week (unless you'd changed it; then use the button on the Schedule page). The desktop now checks it covers the whole screen and fixes itself."
+  "notes": "Fixes the thin strip of wallpaper showing along the left, right and bottom edges of the desktop."
 }
