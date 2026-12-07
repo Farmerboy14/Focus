@@ -162,7 +162,7 @@ function makePhoneControl(o) {
         so.on('data', function () { });          // the phone's messages (clipboard and so on) aren't needed here
         so.on('error', function () { });
         so.on('close', function () { if (sock === so) { o.log('phone control: connection closed'); stop(); } });
-        so.write(uhidCreate(ID_MOUSE, 'Focus mouse', MOUSE_DESC));
+        mouseOn = false; pending = null;          // the mouse is plugged in when the pointer first crosses over
         so.write(uhidCreate(ID_KEYBOARD, 'Focus keyboard', KEYBOARD_DESC));
         setState('live');
         o.log('phone control: ready (' + serial + ', scrcpy ' + version + ')');
@@ -194,7 +194,18 @@ function makePhoneControl(o) {
 
   function send(buf) { if (sock && state === 'live') { try { sock.write(buf); return true; } catch (e) { } } return false; }
 
-  let buttons = 0;
+  let buttons = 0, mouseOn = false, readyAt = 0, pending = null, flushTimer = null;
+  // Android shows a pointer for as long as a mouse is plugged in, so the virtual mouse is plugged in on the way over
+  // and unplugged on the way back. A new mouse takes a moment to be noticed, so movement in that moment is saved up.
+  const PLUG_MS = 200;
+  function sendMouse(dx, dy, wheel, pan) {
+    mouseReports(buttons, dx, dy, wheel, pan).forEach(function (r) { send(uhidInput(ID_MOUSE, r)); });
+  }
+  function flush() {
+    flushTimer = null;
+    const p = pending; pending = null;
+    if (p) sendMouse(p.dx, p.dy, p.wheel, p.pan);
+  }
   const api = {
     start: start,
     stop: stop,
@@ -203,7 +214,26 @@ function makePhoneControl(o) {
     /** Relative movement, buttons (bit 0 left, 1 right, 2 middle, 3 back, 4 forward), wheel notches. */
     mouse: function (dx, dy, btns, wheel, pan) {
       if (btns != null) buttons = btns;
-      mouseReports(buttons, dx, dy, wheel, pan).forEach(function (r) { send(uhidInput(ID_MOUSE, r)); });
+      if (!mouseOn) {
+        if (!send(uhidCreate(ID_MOUSE, 'Focus mouse', MOUSE_DESC))) return;
+        mouseOn = true; readyAt = Date.now() + PLUG_MS;
+      }
+      if (Date.now() < readyAt || pending) {
+        pending = pending || { dx: 0, dy: 0, wheel: 0, pan: 0 };
+        pending.dx += dx || 0; pending.dy += dy || 0; pending.wheel += wheel || 0; pending.pan += pan || 0;
+        if (!flushTimer) flushTimer = setTimeout(flush, Math.max(0, readyAt - Date.now()));
+        return;
+      }
+      sendMouse(dx, dy, wheel, pan);
+    },
+    /** Unplugs the virtual mouse, so the phone's pointer goes away. */
+    hideMouse: function () {
+      clearTimeout(flushTimer); flushTimer = null; pending = null;
+      if (!mouseOn) return;
+      buttons = 0;
+      send(uhidInput(ID_MOUSE, [0, 0, 0, 0, 0]));
+      send(uhidDestroy(ID_MOUSE));
+      mouseOn = false;
     },
     /** A keyboard report: modifier bits and up to six HID key codes. */
     keys: function (mods, codes) {
@@ -212,7 +242,7 @@ function makePhoneControl(o) {
       send(uhidInput(ID_KEYBOARD, r));
     },
     /** Lets go of everything (leaving the phone mid-press must not leave a key or button stuck). */
-    release: function () { buttons = 0; send(uhidInput(ID_MOUSE, [0, 0, 0, 0, 0])); send(uhidInput(ID_KEYBOARD, [0, 0, 0, 0, 0, 0, 0, 0])); },
+    release: function () { buttons = 0; if (mouseOn) send(uhidInput(ID_MOUSE, [0, 0, 0, 0, 0])); send(uhidInput(ID_KEYBOARD, [0, 0, 0, 0, 0, 0, 0, 0])); },
     /** Wakes the screen (KEYCODE_WAKEUP does nothing if it's already on). */
     wake: async function () {
       const adb = await o.adb(), s = await o.serial();

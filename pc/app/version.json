@@ -1,6 +1,6 @@
 {
-  "version": 27,
-  "name": "1.15",
+  "version": 28,
+  "name": "1.15.1",
   "minBootstrap": 1,
-  "notes": "Your phone beside the screen: push the mouse off the bottom-right edge and it carries on across your phone (keyboard too); push back to return. New photos and screenshots from the phone pop up bottom right, ready to drag. The phone panel connects straight away."
+  "notes": "Coming back from the phone now takes the phone's pointer away too, instead of leaving it on the phone's edge until you tap."
 }

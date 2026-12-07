@@ -99,19 +99,35 @@ esac
   assert.ok(/push .*scrcpy-server \/data\/local\/tmp\/focus-scrcpy-server\.jar/.test(c), c);
   assert.ok(/forward tcp:0 localabstract:scrcpy_[0-9a-f]{8}/.test(c));
   assert.ok(/com\.genymobile\.scrcpy\.Server 3\.3\.4 scid=[0-9a-f]{8} .*video=false audio=false control=true tunnel_forward=true/.test(c), c);
+  await new Promise((r) => setTimeout(r, 100));
+  assert.strictEqual(Buffer.concat(got).indexOf(Buffer.from('Focus mouse')), -1, 'no mouse (and no pointer) until it crosses over');
+  ctl.mouse(-4000, 0, 0);                               // crossing over: plugged in, then pinned to the edge
   ctl.mouse(10, -5, 1);
+  await new Promise((r) => setTimeout(r, 60));
+  assert.strictEqual(Buffer.concat(got).indexOf(Buffer.from([13, 0, 2])), -1, 'movement waits while the phone notices the new mouse');
+  await new Promise((r) => setTimeout(r, 250));
   ctl.keys(0x02, [0x04]);
   ctl.release();
-  await new Promise((r) => setTimeout(r, 300));
+  ctl.hideMouse();
+  ctl.mouse(3, 3, 0);                                   // and back again
+  await new Promise((r) => setTimeout(r, 350));
   const all = Buffer.concat(got);
-  // two UHID creates (mouse id 2, keyboard id 1), then reports
-  assert.strictEqual(all[0], 12); assert.strictEqual(all.readUInt16BE(1), 2);
-  const second = all.indexOf(Buffer.from('Focus keyboard')) - 8;
-  assert.strictEqual(all[second], 12); assert.strictEqual(all.readUInt16BE(second + 1), 1);
-  const reports = all.slice(all.lastIndexOf(Buffer.from([13, 0, 2, 0, 5, 1])));
-  assert.deepStrictEqual([...reports.slice(0, 10)], [13, 0, 2, 0, 5, 1, 10, 0xFB, 0, 0], 'left button held, moved 10, -5');
+  // keyboard (id 1) at once, then the mouse (id 2)
+  assert.strictEqual(all[0], 12); assert.strictEqual(all.readUInt16BE(1), 1);
+  const m = all.indexOf(Buffer.from('Focus mouse')) - 8;
+  assert.strictEqual(all[m], 12); assert.strictEqual(all.readUInt16BE(m + 1), 2);
+  const first = all.indexOf(Buffer.from([13, 0, 2, 0, 5]));
+  assert.ok(first > m, 'reports only after the mouse exists');
+  const steps = [];
+  for (let i = first; i >= 0 && i < all.length; i = all.indexOf(Buffer.from([13, 0, 2, 0, 5]), i + 1)) steps.push([...all.slice(i + 5, i + 10)]);
+  const moved = steps.slice(0, 33).reduce((a, r) => a + (r[1] << 24 >> 24), 0);
+  assert.strictEqual(moved, -3990, 'the saved-up movement all arrives: -4000 then +10');
+  assert.strictEqual(steps[0][0], 1, 'with the left button held');
   assert.ok(all.indexOf(Buffer.from([13, 0, 1, 0, 8, 0x02, 0, 0x04, 0, 0, 0, 0, 0])) > 0, 'shift + A');
   assert.ok(all.indexOf(Buffer.from([13, 0, 1, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0])) > 0, 'and everything let go');
+  const gone = all.indexOf(Buffer.from([14, 0, 2]));
+  assert.ok(gone > first, 'leaving unplugs the mouse, so its pointer goes away');
+  assert.ok(all.indexOf(Buffer.from('Focus mouse'), gone) > gone, 'and crossing again plugs it back in');
   assert.deepStrictEqual(states.slice(0, 2), ['starting', 'live']);
   ctl.stop();
   server.close();

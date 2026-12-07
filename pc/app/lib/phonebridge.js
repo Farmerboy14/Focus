@@ -125,6 +125,7 @@ function makePhoneBridge(o) {
         clearInterval(aliveTimer); aliveTimer = null;
         kb.reset();
         o.control.release();
+        o.control.hideMouse();               // otherwise the phone's pointer stays put on its edge
         if (p[1] && p[1] !== 'edge') o.log('phone mouse: back on the PC (' + p[1] + ')');
         showFresh();
         break;
