@@ -26,18 +26,19 @@ test('the shipped week is shared/week.json', () => {
   assert.deepStrictEqual(S.normalize(sc, sc), sc, 'the default week is already clean');
 });
 
-test('a weekday at 10:00 is Ledger: deep work', () => {
+test('a store weekday at 14:00 is the Ledger block; Tuesday is with Dad', () => {
   for (let d = 2; d <= 6; d++) {
-    const now = at(2026, 11, d, 10, 0);
+    const now = at(2026, 11, d, 14, 0);
     const cur = S.current(week(), now);
-    assert.strictEqual(cur.title, 'Ledger: deep work', 'Nov ' + d);
+    if (d === 3) { assert.strictEqual(cur.title, 'Work with Dad', 'Tuesday'); assert.strictEqual(cur.preset, 'work'); continue; }
+    assert.strictEqual(cur.title, 'Ledger, register and scale', 'Nov ' + d);
     assert.strictEqual(cur.preset, 'work');
     assert.ok(cur.note.length > 0);
-    assert.strictEqual(cur.start, at(2026, 11, d, 8, 30));
-    assert.strictEqual(cur.end, at(2026, 11, d, 11, 0));
-    assert.strictEqual(S.minutesLeft(cur, now), 60);
+    assert.strictEqual(cur.start, at(2026, 11, d, 13, 0));
+    assert.strictEqual(cur.end, at(2026, 11, d, 15, 30));
+    assert.strictEqual(S.minutesLeft(cur, now), 90);
     assert.strictEqual(S.lengthMin(cur), 150);
-    assert.strictEqual(S.minutesLeft(cur, now + 1000), 60, 'rounds up like the phone');
+    assert.strictEqual(S.minutesLeft(cur, now + 1000), 90, 'rounds up like the phone');
   }
 });
 
@@ -54,7 +55,7 @@ test('Sunday 06:45 is Sleep (Saturday night runs to 07:00)', () => {
   assert.strictEqual(cur.title, 'Sleep');
   assert.strictEqual(cur.day, 'sat');
   assert.strictEqual(S.minutesLeft(cur, at(2026, 11, 8, 6, 45)), 15);
-  assert.strictEqual(S.current(week(), at(2026, 11, 8, 7, 0)).title, 'Wake up and get light');
+  assert.strictEqual(S.current(week(), at(2026, 11, 8, 7, 0)).title, 'Up, and morning with God');
 });
 
 test('Monday 23:30 is Monday\'s Sleep', () => {
@@ -90,7 +91,7 @@ test('daylight saving ends 2026-11-01: 01:30 is Sleep, and wall-clock times hold
   assert.strictEqual(S.minutesLeft(S.current(week(), six30), six30), 30);
   // Sunday's own blocks sit at their clock times, and Sunday night's Sleep ends 06:30 Monday.
   const sun = S.slots(week(), now);
-  assert.strictEqual(sun[0].title, 'Wake up and get light');
+  assert.strictEqual(sun[0].title, 'Up, and morning with God');
   assert.strictEqual(iso(sun[0].start), '2026-11-01T13:00:00.000Z');
   const night = sun[sun.length - 1];
   assert.strictEqual(night.title, 'Sleep');
@@ -165,23 +166,23 @@ test('upcoming crosses midnight', () => {
   const now = at(2026, 11, 2, 22, 0); // Monday, Evening devotion
   assert.strictEqual(S.current(week(), now).title, 'Evening devotion');
   const up = S.upcoming(week(), now, 3);
-  assert.deepStrictEqual(up.map((s) => s.title), ['Shower and bed', 'Sleep', 'Wake up and get light']);
+  assert.deepStrictEqual(up.map((s) => s.title), ['Wind down and bed', 'Sleep', 'Up, and morning with God']);
   assert.deepStrictEqual(up.map((s) => s.start), [at(2026, 11, 2, 22, 10), at(2026, 11, 2, 22, 30), at(2026, 11, 3, 6, 30)]);
   assert.deepStrictEqual(up.map((s) => s.day), ['mon', 'mon', 'tue']);
   const late = S.upcoming(week(), at(2026, 11, 2, 23, 30), 3);
-  assert.deepStrictEqual(late.map((s) => s.title), ['Wake up and get light', 'Morning devotion', 'Breakfast and get ready']);
+  assert.deepStrictEqual(late.map((s) => s.title), ['Up, and morning with God', 'Breakfast and drive to Dad\'s', 'Work with Dad']);
   // Saturday night into Sunday's different morning.
   const sat = S.upcoming(week(), at(2026, 11, 7, 23, 0), 2);
-  assert.deepStrictEqual(sat.map((s) => [s.title, new Date(s.start).getHours(), s.day]), [['Wake up and get light', 7, 'sun'], ['Morning devotion', 7, 'sun']]);
+  assert.deepStrictEqual(sat.map((s) => [s.title, new Date(s.start).getHours(), s.day]), [['Up, and morning with God', 7, 'sun'], ['Breakfast with family', 8, 'sun']]);
   // Through a gap at the end of the week.
   const sc = sparse();
   assert.deepStrictEqual(S.upcoming(sc, at(2026, 11, 3, 20, 0), 2).map((s) => s.start), [at(2026, 11, 3, 23, 0), at(2026, 11, 9, 9, 0)]);
 });
 
 test('nextFree on the default week', () => {
-  assert.strictEqual(S.nextFree(week(), at(2026, 11, 2, 10, 0)), at(2026, 11, 2, 20, 40));
-  assert.strictEqual(S.nextFree(week(), at(2026, 11, 2, 20, 50)), at(2026, 11, 2, 20, 50));
-  assert.strictEqual(S.nextFree(week(), at(2026, 11, 2, 21, 30)), 0);
+  assert.strictEqual(S.nextFree(week(), at(2026, 11, 2, 10, 0)), at(2026, 11, 2, 21, 0));
+  assert.strictEqual(S.nextFree(week(), at(2026, 11, 2, 21, 10)), at(2026, 11, 2, 21, 10));
+  assert.strictEqual(S.nextFree(week(), at(2026, 11, 2, 21, 45)), 0);
   assert.strictEqual(S.nextFree(week(), at(2026, 11, 1, 10, 0)), at(2026, 11, 1, 15, 15));
 });
 

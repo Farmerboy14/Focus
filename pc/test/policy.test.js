@@ -5,8 +5,8 @@ const P = require('../app/lib/policy');
 const { defaults, sanitize } = require('../app/lib/store');
 
 const at = (y, mo, d, h, mi) => new Date(y, mo - 1, d, h, mi || 0).getTime();
-// A Wednesday in the default week: Ledger at 10:00, Morning devotion at 6:50, Free time at 20:50, Family time at 18:45.
-const WORK = at(2026, 10, 28, 10, 0), GOD = at(2026, 10, 28, 6, 50), FREE = at(2026, 10, 28, 20, 50), STRICT = at(2026, 10, 28, 18, 45);
+// A Wednesday in the default week: the store at 10:00, morning with God at 6:50, Free time at 21:10, dinner at 18:45.
+const WORK = at(2026, 10, 28, 10, 0), GOD = at(2026, 10, 28, 6, 50), FREE = at(2026, 10, 28, 21, 10), STRICT = at(2026, 10, 28, 18, 45);
 
 function model() { return defaults(); }
 
@@ -132,9 +132,9 @@ test('the old one-day schedule moves to the default week, edited now', () => {
 test('the Not now / extension view of the block', () => {
   const m = model();
   const p = P.sitePolicy(m, WORK);
-  assert.strictEqual(p.block.title, 'Ledger: deep work');
-  assert.strictEqual(p.next.title, 'Movement break');
-  assert.strictEqual(p.nextFreeLabel, '8:40 PM');
+  assert.strictEqual(p.block.title, 'Store: floor and stocking');
+  assert.strictEqual(p.next.title, 'Catch-up');
+  assert.strictEqual(p.nextFreeLabel, '9:00 PM');
   assert.strictEqual(P.decideExe(m, 'chrome', at(2026, 10, 28, 23, 0)).presetId, 'strict', 'Sleep');
 });
 
