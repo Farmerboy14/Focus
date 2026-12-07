@@ -8,13 +8,11 @@
 <style>
   html, body { background: transparent; }
   .w { position: absolute; inset: 5px; display: grid; grid-template-columns: 86px minmax(0, 1fr); align-items: center; gap: 12px; padding: 0 16px 0 8px; border-radius: 22px; cursor: pointer;
-    background-color: rgba(7, 9, 14, .86); background-image: var(--grain); background-size: 120px; border: 1px solid rgba(170, 207, 246, .16);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .05), 0 4px 18px rgba(0, 0, 0, .45); transition: transform .26s var(--press), border-color .4s ease; overflow: hidden; }
-  .w:hover { border-color: rgba(170, 207, 246, .3); }
+    background-color: rgba(22, 23, 27, .9); border: 1px solid rgba(255, 255, 255, .12);
+    box-shadow: 0 4px 18px rgba(0, 0, 0, .4); transition: transform .26s var(--press), border-color .4s ease; overflow: hidden; }
+  .w:hover { border-color: rgba(255, 255, 255, .26); }
   .w.press { transform: scale(.97); transition-duration: .06s; }
   .w.gold { border-color: rgba(242, 211, 138, .3); }
-  .w .sky { opacity: .5; border-radius: 22px; }
-  .w .sky img { animation-duration: 120s; }
   .mini { position: relative; width: 86px; height: 86px; z-index: 1; }
   .mini .dialhost, .mini svg { position: absolute; inset: 0; width: 100%; height: 100%; }
   .info { position: relative; z-index: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
@@ -28,7 +26,6 @@
 </head>
 <body>
 <div class="w it" id="w" role="button" aria-label="Show my phone" tabindex="0">
-  <div class="sky" id="sky" aria-hidden="true"><img src="../res/img/sky_night.jpg" alt=""><img class="dawn" src="../res/img/sky_dawn.jpg" alt=""></div>
   <div class="mini"><div class="dialhost" id="dial"></div></div>
   <div class="info">
     <span class="title" id="title"></span>
@@ -39,6 +36,7 @@
 </div>
 <script src="../lib/schedule.js"></script>
 <script src="common.js"></script>
+<script src="palette.js"></script>
 <script src="widget.js"></script>
 </body>
 </html>

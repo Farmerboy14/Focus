@@ -52,7 +52,6 @@ public class JournalActivity extends Activity {
         Ui.init(this);
         Ui.deeperTransitions(this);
         root = new FrameLayout(this);
-        root.setBackgroundColor(Ui.BG);
         SkyView sky = new SkyView(this, true);
         sky.setVeil(0.3f);
         root.addView(sky, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));

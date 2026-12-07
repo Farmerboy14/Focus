@@ -44,7 +44,6 @@ public class PresetEditActivity extends Activity {
         if (!entMode && preset == null) { finish(); return; }
 
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(Ui.BG);
         SkyView sky = new SkyView(this, "god".equals(id));
         sky.setVeil(0.55f);
         root.addView(sky, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));

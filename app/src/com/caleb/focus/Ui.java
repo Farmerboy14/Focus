@@ -38,20 +38,20 @@ import java.util.Locale;
 public final class Ui {
     private Ui() { }
 
-    public static int BG = 0xFF07090E;              // these four follow the theme (Theme.apply)
+    public static int BG = 0xFF0E0F11;              // these four follow the wallpaper (Theme.apply)
     public static final int INK = 0xFFEEF0F3;
     public static final int MUTED = 0xFFA9ACB2;
     public static final int QUIET = 0xFF8E8A80;
     public static final int GOLD = 0xFFF2D38A;
     public static final int GOLD_DEEP = 0xFFC9A85A;
     public static final int GOLD_LIGHT = 0xFFF7E2AE;
-    public static int ICE = 0xFFAACFF6;
-    public static int ICE_SOFT = 0xFFCFE0FA;
-    public static final int STONE = 0x99060910;
+    public static int ICE = 0xFFA8C7FA;              // the accent, from the wallpaper
+    public static int ICE_SOFT = 0xFFD6E3FC;
+    public static final int STONE = 0x8C17181B;      // dark glass
     public static final int LINE = 0x14FFFFFF;
-    public static int BORDER_ICE = 0x1FAACFF6;
+    public static int BORDER_ICE = 0x1FA8C7FA;
 
-    /** The theme's accent (ice blue at night, amber in fall) at an alpha. */
+    /** The wallpaper's accent at an alpha. */
     public static int ice(int alpha) { return (alpha << 24) | (ICE & 0xFFFFFF); }
     public static int iceSoft(int alpha) { return (alpha << 24) | (ICE_SOFT & 0xFFFFFF); }
     public static final int BORDER_GOLD = 0x24F2D38A;
@@ -118,7 +118,7 @@ public final class Ui {
         return t;
     }
 
-    /** A dark stone surface: deep fill, grain, a soft inner shadow and a hairline edge. */
+    /** A dark glass surface: a translucent fill and a hairline edge. */
     public static class StoneDrawable extends Drawable {
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint grainPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -136,7 +136,7 @@ public final class Ui {
             edge.setStyle(Paint.Style.STROKE);
             edge.setStrokeWidth(Math.max(1f, density * 0.75f));
             edge.setColor(edgeColor);
-            Bitmap g = grain(c);
+            Bitmap g = null;
             if (g != null) {
                 BitmapShader sh = new BitmapShader(g, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT);
                 Matrix m = new Matrix();
@@ -154,9 +154,6 @@ public final class Ui {
             r.set(b.left + 0.5f, b.top + 0.5f, b.right - 0.5f, b.bottom - 0.5f);
             float rad = Math.min(radius, r.height() / 2f);
             canvas.drawRoundRect(r, rad, rad, fill);
-            if (grainPaint.getShader() != null) canvas.drawRoundRect(r, rad, rad, grainPaint);
-            shade.setShader(new LinearGradient(0, r.top, 0, r.top + 4 * density, 0x8C000000, 0x00000000, Shader.TileMode.CLAMP));
-            canvas.drawRoundRect(r, rad, rad, shade);
             canvas.drawRoundRect(r, rad, rad, edge);
         }
 
@@ -169,7 +166,7 @@ public final class Ui {
         TextView t = text(c, s, sp, textColor, SORA_MED);
         t.setGravity(Gravity.CENTER);
         t.setBackground(new StoneDrawable(c, STONE, edgeColor, radiusDp));
-        t.setShadowLayer(1.2f, 0, -dpf(c, 0.8f), 0xAA000000);
+        t.setShadowLayer(0f, 0, 0, 0);
         t.setClickable(true);
         t.setFocusable(true);
         press(t);
@@ -177,7 +174,7 @@ public final class Ui {
     }
 
     public static TextView chip(Context c, String s, boolean gold) {
-        TextView t = stone(c, s, 0xFFE6E9EF, gold ? 0x1FF2D38A : Ui.ice(0x1F), 999, 13);
+        TextView t = stone(c, s, 0xFFE6E9EF, gold ? 0x33F2D38A : 0x24FFFFFF, 999, 13);
         t.setTypeface(SORA);
         t.setMinHeight(dp(c, 38));
         t.setPadding(dp(c, 14), 0, dp(c, 14), 0);

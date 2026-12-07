@@ -52,7 +52,6 @@ public class LockActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
 
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(Ui.BG);
         sky = new SkyView(this, false);
         sky.setVeil(0.2f);
         root.addView(sky, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));

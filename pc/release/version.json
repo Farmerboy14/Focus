@@ -1,6 +1,6 @@
 {
-  "version": 20,
-  "name": "1.12.2",
+  "version": 21,
+  "name": "1.13",
   "minBootstrap": 1,
-  "notes": "New planned week: bigger blocks, Tuesday with Dad, store mornings, Ledger afternoons (switch from your phone)."
+  "notes": "Edit your week in a grid: drag blocks and edges, click to add, copy days. A plain look that follows your wallpaper (set it in Windows or in Focus)."
 }

@@ -19,6 +19,7 @@ const MON = (h, m) => new Date(2026, 10, 2, h, m || 0).getTime();
 function backend(T) {
   const model = defaults();
   model.sched.editedAt = T;
+  if (process.env.WALL) model.settings.themePhotoAt = 1;
   model.pc.presets.work.modes = { excel: P.ALLOW, chrome: P.REASON, spotify: P.BLOCK };
   model.pc.presets.work.sites = ['news.ycombinator.com'];
   model.seen = { chrome: { t: 3, title: 'Google Chrome' }, excel: { t: 2, title: 'Book1 - Excel' }, code: { t: 4, title: 'VS Code' }, spotify: { t: 1, title: 'Spotify' }, obs64: { t: 0, title: 'OBS' } };
@@ -43,6 +44,7 @@ function backend(T) {
       case 'sched:set': model.sched = S.normalize({ v: 2, days: Object.assign({}, model.sched.days, arg.days || {}), names: arg.names || model.sched.names, editedAt: T }, model.sched); return snap();
       case 'pc:set': model.pc = arg; return snap();
       case 'bible:text': return KJV;
+      case 'theme:photo': return process.env.WALL ? 'data:image/jpeg;base64,' + fs.readFileSync(process.env.WALL).toString('base64') : '';
       case 'desk:image': return 'data:' + (/png$/.test(arg) ? 'image/png' : 'image/jpeg') + ';base64,' + fs.readFileSync(path.join(__dirname, '..', 'app', 'res', 'img', arg)).toString('base64');
       case 'journal:unlock': return { entries: journal };
       case 'journal:save': journal = arg; return { ok: true };
@@ -90,14 +92,23 @@ async function shot(page, name) {
   // Main window, in Ledger deep work
   let p = await open('index.html', { width: 1100, height: 720 }, MON(10, 20));
   await shot(p, '01-home-work');
-  await p.click('[data-go=today]'); await shot(p, '02-today');
-  await p.click('#blockList .brow.now'); await shot(p, '02b-today-edit');
+  await p.click('[data-go=today]'); await p.waitForTimeout(400); await shot(p, '02-today');
+  // click the block you're in: the editor opens
+  await p.click('.wk-col.today .wk-b:not(.tail) >> nth=2'); await shot(p, '02b-today-edit');
   await p.fill('#bsNote', 'The hardest Ledger task first. Phone in the other room.'); await p.click('#bsSave'); await p.waitForTimeout(300);
-  await p.click('#dayTabs .chip >> nth=6'); await shot(p, '02c-today-saturday');
+  // drag the bottom edge of Tuesday's lunch down half an hour, mid-drag
+  {
+    const h = await p.locator('.wk-col[data-day=tue] .wk-b', { hasText: 'Lunch' }).first().locator('.wk-h.bot');
+    const bx = await h.boundingBox();
+    await p.mouse.move(bx.x + bx.width / 2, bx.y + 3); await p.mouse.down();
+    await p.mouse.move(bx.x + bx.width / 2, bx.y + 20, { steps: 4 }); await p.mouse.move(bx.x + bx.width / 2, bx.y + 38, { steps: 4 });
+    await shot(p, '02c-week-drag');
+    await p.mouse.up(); await p.waitForTimeout(300); await shot(p, '02c2-week-after-drag');
+  }
   await p.click('#addBlock'); await p.fill('#bsTitle', 'Late bake'); await p.fill('#bsStart', '23:30'); await p.fill('#bsEnd', '00:30'); await shot(p, '02d-today-new-past-midnight');
   await p.click('#bsCancel');
-  await p.click('#dayTabs .chip >> nth=2'); await p.click('#copyWeekdays'); await shot(p, '02e-today-copy-confirm');
-  await p.click('#copyWeekdays'); await p.waitForTimeout(300);
+  await p.hover('.wk-dh >> nth=1'); await p.click('.wk-dh >> nth=1 >> .wk-more'); await p.click('#dmWeekdays'); await shot(p, '02e-today-copy-menu');
+  await p.click('#dmCopy'); await p.waitForTimeout(300);
   await p.click('[data-go=presets]'); await shot(p, '03-presets');
   await p.click('[data-go=bible]'); await shot(p, '04-bible');
   await p.fill('#bibleSearch', 'prayed'); await p.press('#bibleSearch', 'Enter'); await shot(p, '05-bible-search');

@@ -23,7 +23,6 @@
   let editing = null;       // { day, index } while the block sheet is open (index -1 for a new block)
 
   const win = $('win');
-  U.dust($('dust'), 26, 13);
 
   const homeDial = U.Dial($('homeDial'), { gold: false });
   const godDial = U.Dial($('godDial'), { gold: true });
@@ -86,13 +85,12 @@
   // ---------- render ----------
 
   function render(entering) {
-    document.body.classList.toggle('theme-fall', !!(st && st.settings && st.settings.theme === 'fall'));
+    applyWall();
     if (!st) return;
     const t = now();
     const cur = st.cur;
     const god = cur.preset === 'god';
     win.classList.toggle('god', god);
-    $('sky').classList.toggle('dawn', god || isFull(view));
     $('blockpill').textContent = cur.index < 0 ? 'Open time' : cur.title;
     renderClock();
     renderLink();
@@ -200,57 +198,90 @@
     return (x.slice(-2) === y.slice(-2) ? x.slice(0, -3) : x) + ' – ' + y;
   }
 
+  // The week grid (weekgrid.js). Every change can be undone (Ctrl+Z, or the Undo button for a few seconds).
+  const W = window.FocusWeekGrid;
+  const undo = [];
+  let grid = null;
+  function change(days, msg) {
+    undo.push(clone(st.sched.days));
+    if (undo.length > 30) undo.shift();
+    return saveDays(days, msg).then(function (ok) {
+      if (ok) { const u = $('undoBtn'); u.classList.remove('hidden'); clearTimeout(change.t); change.t = setTimeout(function () { u.classList.add('hidden'); }, 9000); }
+      else undo.pop();
+      return ok;
+    });
+  }
+  function undoLast() {
+    if (!undo.length) { toast('Nothing to undo.'); return; }
+    const prev = undo.pop();
+    saveDays(prev, 'Undone.');
+    if (!undo.length) $('undoBtn').classList.add('hidden');
+  }
+  $('undoBtn').addEventListener('click', undoLast);
+  document.addEventListener('keydown', function (e) {
+    if (view === 'today' && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !editing && !/INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || '')) { e.preventDefault(); undoLast(); }
+  });
+
   function renderToday() {
     if (!daySel) daySel = st.today;
-    const cur = st.cur;
-    const tabs = $('dayTabs');
-    tabs.textContent = '';
-    WEEK.forEach(function (k) {
-      const b = el('button', { class: 'chip' + (k === daySel ? ' on' : ''), role: 'tab', 'aria-selected': k === daySel ? 'true' : 'false', title: S.DAY_NAMES[k], text: S.DAY_NAMES[k].slice(0, 3),
-        onclick: function () { if (daySel !== k) { daySel = k; resetCopy(); renderToday(); scrollToNow(); } } });
-      if (k === st.today) b.appendChild(el('span', { class: 'cur', title: 'Today' }));
-      tabs.appendChild(b);
-    });
-    const list = dayList(daySel);
-    const isToday = daySel === st.today;
-    $('todayTitle').textContent = isToday ? 'Today' : S.DAY_NAMES[daySel];
-    let sub = (isToday ? S.DAY_NAMES[daySel] + ' · ' : '') + (list.length ? list.length + (list.length === 1 ? ' block' : ' blocks') + ' · from ' + S.clockMin(list[0].start) : 'No blocks yet. It\'s all open time.');
-    if (isToday) sub += '. Now: ' + (cur.index < 0 ? 'open time' : cur.title) + ' until ' + S.clock(cur.end) + '.';
-    else if (list.length) sub += '.';
-    $('todaySub').textContent = sub;
-    $('copyWeekdays').classList.toggle('hidden', !isWeekday(daySel));
+    if (!grid) {
+      grid = W.mount($('weekGrid'), {
+        onOpen: function (day, i) { daySel = day; openBlock(day, i); },
+        onNew: function (day, s, e) { daySel = day; openBlock(day, -1, { s: s, e: e }); },
+        onChange: function (days, msg) { change(days, msg); },
+        onDayMenu: openDayMenu,
+        onDragTip: function (text, x, y) {
+          const t = $('wkTip');
+          if (!text) { t.classList.remove('show'); return; }
+          t.textContent = text; t.style.left = (x + 14) + 'px'; t.style.top = (y - 10) + 'px'; t.classList.add('show');
+        }
+      });
+    }
+    const d = new Date(now());
+    grid.set({ days: st.sched.days, today: st.today, nowMin: d.getHours() * 60 + d.getMinutes(), names: st.sched.names });
+  }
+  function scrollToNow() { if (grid) grid.scrollToNow(); }
 
-    const box = $('blockList');
+  // The ⋯ on a day: copy it to other days, or clear it.
+  let menuDay = null, menuPick = {};
+  function openDayMenu(k, anchor) {
+    const m = $('dayMenu');
+    if (menuDay === k && m.classList.contains('open')) { closeDayMenu(); return; }
+    menuDay = k; menuPick = {};
+    $('dmHead').textContent = 'COPY ' + upper(S.DAY_NAMES[k]) + ' TO';
+    const box = $('dmDays');
     box.textContent = '';
-    if (!list.length) box.appendChild(el('div', { class: 'empty dayempty', text: 'Gaps between blocks are open time (' + presetName('normal') + '). Add a block to plan this day.' }));
-    list.forEach(function (b, i) {
-      const isNow = cur.day === daySel && cur.index === i;
-      const late = S.parseHm(b.end) <= S.parseHm(b.start);
-      const main = el('span', { class: 'main' }, [el('span', { class: 'bt', text: b.title })]);
-      if (b.note) main.appendChild(el('span', { class: 'bn', text: b.note }));
-      box.appendChild(el('button', { class: 'brow stone' + (isNow ? ' now' : '') + (b.preset === 'god' ? ' god' : ''), 'data-i': i, title: 'Edit ' + b.title, onclick: function () { openBlock(daySel, i); } }, [
-        el('span', { class: 'times' }, [timeSpan(b), late ? el('span', { class: 'late', text: ' +1' }) : null]),
-        main,
-        el('span', { class: 'pname p-' + b.preset, text: presetName(b.preset) }),
-        el('span', { class: 'edit', 'aria-hidden': 'true' }, [arrow('M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z')])
-      ]));
+    WEEK.forEach(function (d) {
+      if (d === k) return;
+      box.appendChild(el('button', { class: 'chip', 'data-d': d, text: S.DAY_NAMES[d].slice(0, 3), onclick: function () { menuPick[d] = !menuPick[d]; paintMenu(); } }));
     });
+    paintMenu();
+    const r = anchor.getBoundingClientRect(), host = $('v-today').getBoundingClientRect();
+    m.style.left = Math.max(8, Math.min(host.width - 300, r.right - host.left - 280)) + 'px';
+    m.style.top = (r.bottom - host.top + 6) + 'px';
+    m.classList.add('open');
   }
-
-  function scrollToNow() {
-    const box = $('blockList');
-    const row = box.querySelector('.brow.now');
-    if (row) scrollWithin(box, row, true); else box.scrollTop = 0;
+  function paintMenu() {
+    $('dmDays').querySelectorAll('.chip').forEach(function (b) { b.classList.toggle('on', !!menuPick[b.dataset.d]); });
+    $('dmCopy').disabled = !Object.keys(menuPick).some(function (d) { return menuPick[d]; });
   }
-
-  /** Scrolls only inside a list, never the window around it. */
-  function scrollWithin(box, item, center) {
-    if (!box || !item) return;
-    const top = item.offsetTop, h = item.offsetHeight;
-    if (center) box.scrollTop = Math.max(0, top - box.clientHeight / 2 + h / 2);
-    else if (top < box.scrollTop) box.scrollTop = top - 8;
-    else if (top + h > box.scrollTop + box.clientHeight) box.scrollTop = top + h - box.clientHeight + 8;
-  }
+  function closeDayMenu() { $('dayMenu').classList.remove('open'); menuDay = null; }
+  $('dmWeekdays').addEventListener('click', function () { menuPick = {}; S.WEEKDAYS.forEach(function (d) { if (d !== menuDay) menuPick[d] = true; }); paintMenu(); });
+  $('dmCopy').addEventListener('click', function () {
+    const to = Object.keys(menuPick).filter(function (d) { return menuPick[d]; });
+    const from = menuDay;
+    closeDayMenu();
+    change(W.copyDay(st.sched.days, from, to), S.DAY_NAMES[from] + ' copied to ' + to.map(function (d) { return S.DAY_NAMES[d]; }).join(', ') + '.');
+  });
+  $('dmClear').addEventListener('click', function () {
+    const k = menuDay, days = {};
+    days[k] = [];
+    closeDayMenu();
+    change(days, S.DAY_NAMES[k] + ' cleared. Undo brings it back.');
+  });
+  document.addEventListener('mousedown', function (e) {
+    if (menuDay && !$('dayMenu').contains(e.target) && !(e.target.classList && e.target.classList.contains('wk-more'))) closeDayMenu();
+  });
 
   function arrow(d) {
     const s = U.svg('svg', { width: 14, height: 14, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
@@ -260,22 +291,14 @@
 
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
 
-  // Copy this day to Mon–Fri: one click to arm, a second to do it.
-  function resetCopy() { const b = $('copyWeekdays'); delete b.dataset.sure; b.textContent = 'Copy this day to Mon–Fri'; clearTimeout(resetCopy.t); }
-  $('copyWeekdays').addEventListener('click', function () {
-    const b = $('copyWeekdays');
-    if (!isWeekday(daySel)) return;
-    if (!b.dataset.sure) {
-      b.dataset.sure = '1';
-      b.textContent = 'Replace the other weekdays with ' + S.DAY_NAMES[daySel] + '?';
-      resetCopy.t = setTimeout(resetCopy, 4000);
-      return;
-    }
-    resetCopy();
-    const days = {};
-    S.WEEKDAYS.forEach(function (k) { if (k !== daySel) days[k] = clone(dayList(daySel)); });
-    saveDays(days, S.DAY_NAMES[daySel] + ' copied to Monday through Friday.');
-  });
+  /** Scrolls only inside a list, never the window around it. */
+  function scrollWithin(box, item, center) {
+    if (!box || !item) return;
+    const top = item.offsetTop, h = item.offsetHeight;
+    if (center) box.scrollTop = Math.max(0, top - box.clientHeight / 2 + h / 2);
+    else if (top < box.scrollTop) box.scrollTop = top - 8;
+    else if (top + h > box.scrollTop + box.clientHeight) box.scrollTop = top + h - box.clientHeight + 8;
+  }
 
   // ---------- the block sheet ----------
 
@@ -292,10 +315,13 @@
     h.textContent = upper(S.hm(len) + (e > s ? '' : ' · runs past midnight into ' + nextDay(editing.day)));
   }
 
-  function openBlock(day, i) {
+  function openBlock(day, i, at) {
     const list = dayList(day);
     let b = list[i];
-    if (!b) {
+    if (!b && at) {
+      b = { start: S.fmtHm(at.s), end: S.fmtHm(at.e), title: '', preset: 'work', note: '' };
+      i = -1;
+    } else if (!b) {
       // A new block starts where the day's last one ends (unless that runs past midnight).
       const last = list[list.length - 1];
       let s = 12 * 60;
@@ -327,11 +353,9 @@
     const s = S.parseHm($('bsStart').value), e = S.parseHm($('bsEnd').value);
     if (s < 0 || e < 0) { toast('Set a start and an end.'); return; }
     const b = { start: S.fmtHm(s), end: S.fmtHm(e), title: $('bsTitle').value.trim() || 'Block', preset: $('bsPreset').value, note: $('bsNote').value.trim() };
-    const list = clone(dayList(editing.day));
-    if (editing.index < 0) list.push(b); else list[editing.index] = b;
-    const day = editing.day;
+    const day = editing.day, idx = editing.index;
     closeBlock();
-    saveDay(day, list);
+    change(W.place(st.sched.days, day, b, idx), idx < 0 ? b.title + ' added.' : null);
   }
 
   function resetDelete() { const d = $('bsDelete'); delete d.dataset.sure; d.textContent = 'Delete'; clearTimeout(resetDelete.t); }
@@ -341,9 +365,10 @@
     if (!d.dataset.sure) { d.dataset.sure = '1'; d.textContent = 'Click again to delete'; resetDelete.t = setTimeout(resetDelete, 2500); return; }
     const list = clone(dayList(editing.day));
     const gone = list.splice(editing.index, 1)[0];
-    const day = editing.day;
+    const day = editing.day, days = {};
+    days[day] = list;
     closeBlock();
-    saveDay(day, list, (gone ? gone.title : 'Block') + ' deleted.');
+    change(days, (gone ? gone.title : 'Block') + ' deleted. That time is open now.');
   });
   $('bsSave').addEventListener('click', saveBlock);
   $('bsCancel').addEventListener('click', closeBlock);
@@ -723,14 +748,29 @@
     }
   }
 
-  function renderTheme() {
-    const t = st.settings.theme === 'fall' ? 'fall' : 'night';
-    document.body.classList.toggle('theme-fall', t === 'fall');
-    $('theme').querySelectorAll('button').forEach(function (b) { b.classList.toggle('on', b.dataset.v === t); });
-    document.querySelectorAll('.themeopt').forEach(function (r) { r.classList.toggle('hidden', t !== 'fall'); });
-    $('themeMsg').textContent = st.settings.themePhotoAt ? 'Your photo is the desktop wallpaper, with leaves falling.' : 'Pick a photo for the desktop. It stays on this PC.';
-    $('themePick').textContent = st.settings.themePhotoAt ? 'Change photo…' : 'Choose photo…';
+  // The wallpaper: whatever you set in Windows (Focus picks up the change) or a picture chosen here.
+  let wallAt = -1;
+  function applyWall() {
+    const at = st && st.settings ? st.settings.themePhotoAt || 0 : 0;
+    if (at === wallAt) return;
+    wallAt = at;
+    api.invoke('theme:photo').then(function (url) {
+      const P = window.FocusPalette;
+      if (!url) { $('backdrop').style.backgroundImage = ''; $('wallThumb').style.backgroundImage = ''; P.clear(); return; }
+      const img = new Image();
+      img.src = url;
+      return img.decode().then(function () {
+        $('backdrop').style.backgroundImage = 'url("' + url + '")';
+        $('wallThumb').style.backgroundImage = 'url("' + url + '")';
+        P.apply(P.fromImage(img));
+        if (st) render();
+      });
+    }).catch(function () { });
   }
+  function renderTheme() {
+    $('wallMsg').textContent = st.settings.themePhotoAt ? 'Change it here or in Windows’ own settings; Focus follows.' : 'Pick a picture, or set one in Windows.';
+  }
+  $('editWeek').addEventListener('click', function () { go('today'); });
 
   function renderDesk() {
     renderTheme();
@@ -749,14 +789,6 @@
           d.mode === 'unsupported' ? (d.why || 'Not available here.') :
             d.mode === 'starting' ? (d.why || 'Putting it on your desktop…') : '';
   }
-  $('theme').addEventListener('click', function (e) {
-    const b = e.target.closest('button');
-    if (!b) return;
-    call('settings:set', { theme: b.dataset.v }).then(function (s) {
-      apply(s);
-      if (b.dataset.v === 'fall' && !s.settings.themePhotoAt) $('themePick').click();
-    });
-  });
   // Decodes the photo the way the browser shows it (upright, colour profile converted to sRGB), then keeps it
   // at most 3840 px on the long side as a high-quality JPEG.
   function scalePhoto(dataUrl) {
@@ -775,7 +807,7 @@
         return c.toDataURL('image/jpeg', 0.93);
       });
   }
-  $('themePick').addEventListener('click', function () {
+  $('wallPick').addEventListener('click', function () {
     call('theme:pick').then(function (r) {
       if (!r || r.canceled) return null;
       if (r.error) { toast(r.error); return null; }
@@ -784,7 +816,7 @@
     }).then(function (s) {
       if (!s) return;
       if (s.error) toast(s.error);
-      else if (s.settings) { apply(s); toast('Fall theme on, with your photo.'); }
+      else if (s.settings) { apply(s); toast('New wallpaper set. Focus matched its colours.'); }
     }).catch(function () { toast('That file couldn\u2019t be opened as a picture.'); });
   });
   $('tDesk').addEventListener('click', function () { call('settings:set', { desktop: !st.settings.desktop }).then(function (s) { apply(s); }); });

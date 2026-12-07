@@ -1,4 +1,4 @@
-// The second screen: today from waking to sleep. A bar of every block with a star at now, the blocks in
+// The second screen, over the same wallpaper: today from waking to sleep. A bar of every block with a dot at now, the blocks in
 // morning / afternoon / evening columns (done ones crossed off, the current one opened up), and tomorrow's start.
 (function () {
   'use strict';
@@ -9,29 +9,24 @@
   const MIN = 60000;
   let st = null, timer = 0;
   const openNotes = {};
-  const stars = window.FocusStars.Stars($('stars'), { seed: 31 });
-  const leaves = window.FocusLeaves.Leaves($('leaves'), { seed: 57, count: 18 });
-  let fallNow = false, photoAt = -1, paused = false;
-  stars.start();
+  let wallAt = -1;
 
-  /** The Fall theme: the photo, darker here so the day stays easy to read, and leaves instead of stars. */
-  function applyTheme() {
-    const fall = !!(st && st.settings && st.settings.theme === 'fall');
-    document.body.classList.toggle('theme-fall', fall);
-    if (fall && st.settings.themePhotoAt !== photoAt) {
-      photoAt = st.settings.themePhotoAt;
-      api.invoke('theme:photo').then(function (url) { $('photo').style.backgroundImage = url ? 'url("' + url + '")' : ''; }).catch(function () { });
-    }
-    if (fall === fallNow) return;
-    fallNow = fall;
-    if (paused) return;
-    if (fall) { stars.stop(); leaves.start(); } else { leaves.stop(); stars.start(); }
+  /** The same wallpaper and accent as the main screen. */
+  function applyWall() {
+    const at = st && st.settings ? st.settings.themePhotoAt || 0 : 0;
+    if (at === wallAt) return;
+    wallAt = at;
+    api.invoke('theme:photo').then(function (url) {
+      if (!url) { $('wall').style.backgroundImage = ''; window.FocusPalette.clear(); return; }
+      const img = new Image();
+      img.src = url;
+      return img.decode().then(function () {
+        $('wall').style.backgroundImage = 'url("' + url + '")';
+        window.FocusPalette.apply(window.FocusPalette.fromImage(img));
+      });
+    }).catch(function () { });
   }
-  window.addEventListener('mousemove', function (e) { stars.point(e.clientX / window.innerWidth * 2 - 1, e.clientY / window.innerHeight * 2 - 1); });
-  api.on('desk:pause', function (p) {
-    paused = !!p;
-    if (p) { stars.stop(); leaves.stop(); } else { if (fallNow) leaves.start(); else stars.start(); render(); }
-  });
+  api.on('desk:pause', function (p) { if (!p) render(); });
 
   function upper(s) { return String(s).toUpperCase(); }
   function presetName(id) { return (st.sched.names && st.sched.names[id]) || id; }
@@ -39,13 +34,12 @@
 
   function render() {
     if (!st) return;
-    applyTheme();
+    applyWall();
     const t = Date.now();
     const cur = S.current(st.sched, t);
     const god = cur.preset === 'god';
     const slots = S.slots(st.sched, t).slice().sort(function (a, b) { return a.start - b.start; });
-    $('sky').classList.toggle('dawn', god);
-    $('nowstar').src = god ? '../res/img/star_gold.png' : '../res/img/star_blue.png';
+    document.body.classList.toggle('gold', god);
     $('date').textContent = new Date(t).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
 
     // what's left of the work, and when Free time comes

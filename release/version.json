@@ -1,6 +1,6 @@
 {
-  "code": 20,
-  "name": "1.6.2",
-  "notes": "New planned week: bigger blocks, Tuesday with Dad, store mornings, Ledger afternoons. Use Schedule, then Reset the whole week to the plan, to switch.",
+  "code": 21,
+  "name": "1.7",
+  "notes": "Focus now shows your own wallpaper and takes its colours from it. Change it in Setup or Wallpaper & style.",
   "apk": "https://raw.githubusercontent.com/Farmerboy14/focus/main/release/Focus.apk"
 }

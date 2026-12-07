@@ -41,7 +41,6 @@ public class AppsActivity extends Activity {
         Ui.deeperTransitions(this);
         pick = getIntent().getBooleanExtra("pick", false);
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(Ui.BG);
         SkyView sky = new SkyView(this, false);
         sky.setVeil(0.55f);
         root.addView(sky, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));

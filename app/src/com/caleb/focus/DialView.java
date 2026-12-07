@@ -16,7 +16,8 @@ import android.view.animation.DecelerateInterpolator;
  * 24-hour ring with a star for each block, and a bright star at the current time.
  */
 public class DialView extends View {
-    private static Bitmap starGold, starBlue;
+    private static Bitmap starGold;
+    private final Paint nowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint tick = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint dotFill = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -45,12 +46,11 @@ public class DialView extends View {
         super(c);
         this.gold = gold;
         if (starGold == null) starGold = BitmapFactory.decodeResource(c.getResources(), R.drawable.star_gold);
-        if (starBlue == null) starBlue = BitmapFactory.decodeResource(c.getResources(), R.drawable.star_blue);
         tick.setStrokeCap(Paint.Cap.ROUND);
         ring.setStyle(Paint.Style.STROKE);
-        dotFill.setColor(0xFF0B1020);
+        dotFill.setColor(0xE60A0A0C);
         dotEdge.setStyle(Paint.Style.STROKE);
-        dotEdge.setColor(0x996E9BE0);
+        dotEdge.setColor(0x8CFFFFFF);
     }
 
     public void setGold(boolean g) { gold = g; invalidate(); }
@@ -87,8 +87,8 @@ public class DialView extends View {
         float k = size / 300f;
         float cx = size / 2f, cy = size / 2f;
         int lit = gold ? 0xFFF2D38A : Ui.ice(0xFF);
-        int dim = gold ? 0x24F2D38A : Ui.ice(0x24);
-        int bigDim = gold ? 0x66F2D38A : Ui.ice(0x40);
+        int dim = gold ? 0x24F2D38A : 0x21FFFFFF;
+        int bigDim = gold ? 0x66F2D38A : 0x47FFFFFF;
 
         if (constellation) {
             ring.setColor(0x0FFFFFFF);
@@ -104,16 +104,22 @@ public class DialView extends View {
             if (nowHour >= 0) {
                 double a = nowHour / 24.0 * Math.PI * 2 - Math.PI / 2;
                 float x = cx + (float) (136 * k * Math.cos(a)), y = cy + (float) (136 * k * Math.sin(a));
-                Bitmap b = gold ? starGold : starBlue;
-                float s = (gold ? 96 : 84) * k;
-                long t = SystemClock.uptimeMillis();
-                float br = 1f + 0.08f * (float) Math.sin(t / 10000.0 * Math.PI * 2);
-                s *= br;
-                rf.set(x - s / 2, y - s / 2, x + s / 2, y + s / 2);
-                if (b != null) c.drawBitmap(b, null, rf, img);
+                if (gold) {
+                    float s = 96 * k;
+                    long t = SystemClock.uptimeMillis();
+                    s *= 1f + 0.08f * (float) Math.sin(t / 10000.0 * Math.PI * 2);
+                    rf.set(x - s / 2, y - s / 2, x + s / 2, y + s / 2);
+                    if (starGold != null) c.drawBitmap(starGold, null, rf, img);
+                } else {
+                    // now: a dot in the wallpaper's accent with a soft glow, like the PC
+                    nowPaint.setColor(Ui.iceSoft(0x47));
+                    c.drawCircle(x, y, 11 * k, nowPaint);
+                    nowPaint.setColor(Ui.ice(0xFF));
+                    c.drawCircle(x, y, 4.5f * k, nowPaint);
+                }
             }
         }
-        ring.setColor(gold ? 0x12F2D38A : Ui.ice(0x12));
+        ring.setColor(gold ? 0x12F2D38A : 0x12FFFFFF);
         ring.setStrokeWidth(1 * k);
         c.drawCircle(cx, cy, 117 * k, ring);
 

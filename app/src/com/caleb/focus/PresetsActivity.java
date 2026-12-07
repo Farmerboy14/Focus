@@ -23,7 +23,6 @@ public class PresetsActivity extends Activity {
         Ui.init(this);
         Ui.deeperTransitions(this);
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(Ui.BG);
         SkyView sky = new SkyView(this, false);
         sky.setVeil(0.45f);
         root.addView(sky, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));

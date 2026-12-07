@@ -40,7 +40,6 @@ public class ScheduleActivity extends Activity {
         today = Calendar.getInstance().get(Calendar.DAY_OF_WEEK) - 1;
         day = today;
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(Ui.BG);
         SkyView sky = new SkyView(this, false);
         sky.setVeil(0.45f);
         root.addView(sky, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));

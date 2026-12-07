@@ -36,8 +36,9 @@ public class GodActivity extends Activity {
         Ui.init(this);
         Ui.deeperTransitions(this);
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(Ui.BG);
-        root.addView(new SkyView(this, true), new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
+        SkyView sky = new SkyView(this, true);
+        sky.setVeil(0.45f);
+        root.addView(sky, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
         LinearLayout col = Ui.column(this);
         root.addView(col, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
         Ui.edgeToEdge(this, col, Ui.dp(this, 20), Ui.dp(this, 8), Ui.dp(this, 12));

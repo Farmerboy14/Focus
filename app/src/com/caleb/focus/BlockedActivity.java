@@ -50,7 +50,6 @@ public class BlockedActivity extends Activity {
         String label = "youtube".equals(kind) ? "YouTube in Chrome" : Apps.label(this, pkg);
 
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(Ui.BG);
         SkyView sky = new SkyView(this, "god".equals(p.id));
         sky.setVeil(0.5f);
         root.addView(sky, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));

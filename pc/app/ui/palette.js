@@ -1,4 +1,5 @@
-// Colours taken from your Fall photo, so the clock, card, dial and leaves match the picture.
+// The accent colour taken from your wallpaper, so the dial and highlights match whatever picture you choose,
+// and how bright each side of the picture is, so the text over it stays readable.
 // pick() is pure (RGBA bytes in, colours out) so it can be tested in Node; fromImage() samples a loaded <img>.
 (function (root) {
   'use strict';
@@ -27,14 +28,11 @@
   }
 
   const clamp = function (v, a, b) { return Math.max(a, Math.min(b, v)); };
-  const hueGap = function (a, b) { const d = Math.abs(a - b) % 360; return d > 180 ? 360 - d : d; };
   const hex = function (c) { return '#' + c.map(function (v) { return ('0' + v.toString(16)).slice(-2); }).join(''); };
 
-  // what Fall used before there was a photo to learn from
-  const DEFAULT = { accent: [240, 178, 122], soft: [248, 217, 184], rust: [196, 98, 52], tint: [16, 10, 6],
-    leaves: ['#D9822B', '#B5491E', '#E8B04A', '#8C4A22', '#C86A2C', '#A23B18'] };
+  // no wallpaper, or one with no real colour in it (black and white, grey sky): a calm blue
+  const DEFAULT = { accent: [168, 199, 250], soft: [214, 227, 252], tint: [14, 15, 18], light: { left: 0.3, right: 0.3 } };
 
-  /** RGBA bytes → { accent, soft, rust, tint (rgb arrays), leaves (hex) }. */
   // Hue histogram: each pixel votes for its hue, weighted so vivid, bright colours count far more than browns.
   function histogram(data, minS, minV, ps, pv) {
     const BINS = 24, w = new Float64Array(BINS), sum = [];
@@ -50,38 +48,37 @@
     return bins.sort(function (a, b) { return b.w - a.w; });
   }
 
-  /** RGBA bytes → { accent, soft, rust, tint (rgb arrays), leaves (hex) }. */
-  function pick(data) {
+  /** How bright the left and right thirds are (0 dark … 1 white), so the side under the text can be shaded enough. */
+  function sides(data, w) {
+    const n = Math.floor(data.length / 4);
+    if (!w || !n) return { left: 0.3, right: 0.3 };
+    const h = Math.floor(n / w), acc = { left: [0, 0], right: [0, 0] };
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const side = x < w / 3 ? 'left' : x >= w * 2 / 3 ? 'right' : null;
+      if (!side) continue;
+      const i = (y * w + x) * 4;
+      acc[side][0] += (0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2]) / 255; acc[side][1]++;
+    }
+    return { left: acc.left[1] ? acc.left[0] / acc.left[1] : 0.3, right: acc.right[1] ? acc.right[0] / acc.right[1] : 0.3 };
+  }
+
+  /** RGBA bytes (and the image's width) → { accent, soft, tint (rgb arrays), light: { left, right } }. */
+  function pick(data, width) {
     const n = Math.floor(data.length / 4);
     if (!n) return DEFAULT;
     const all = [0, 0, 0];
     for (let i = 0; i + 3 < data.length; i += 4) { all[0] += data[i]; all[1] += data[i + 1]; all[2] += data[i + 2]; }
     const avg = toHsl(all.map(function (v) { return v / n; }));
-    const tint = fromHsl(avg[0], Math.min(avg[1], 0.45), 0.045);
-    const bins = histogram(data, 0.5, 0.45, 2, 3);          // the picture's brightest, boldest colour
-    if (!bins.length || bins[0].w < n * 0.01) return Object.assign({}, DEFAULT, { tint: tint });
-
+    const tint = fromHsl(avg[0], Math.min(avg[1], 0.3), 0.06);
+    const light = sides(data, width);
+    const bins = histogram(data, 0.35, 0.35, 2, 3);          // the picture's brightest, boldest colour
+    if (!bins.length || bins[0].w < n * 0.006) return { accent: DEFAULT.accent, soft: DEFAULT.soft, tint: tint, light: light };
     const top = toHsl(bins[0].c);
-    const accent = fromHsl(top[0], clamp(top[1], 0.7, 0.9), clamp(top[2], 0.6, 0.66));
-    const soft = fromHsl(top[0], clamp(top[1], 0.55, 0.8), 0.87);
-    let second = null;
-    for (let i = 1; i < bins.length && !second; i++) {
-      const h = toHsl(bins[i].c);
-      if (hueGap(h[0], top[0]) >= 18 && bins[i].w >= bins[0].w * 0.08) second = h;
-    }
-    const rust = second ? fromHsl(second[0], clamp(second[1], 0.55, 0.8), clamp(second[2], 0.48, 0.58))
-      : fromHsl((top[0] + 342) % 360, clamp(top[1], 0.6, 0.8), 0.5);
-    // leaves: the photo's own fall colours, kept leaf-dark enough to show up over the picture
-    const leaves = [];
-    histogram(data, 0.4, 0.3, 1, 1).slice(0, 8).forEach(function (b, i, arr) {
-      if (leaves.length >= 6 || b.w < arr[0].w * 0.04) return;
-      const h = toHsl(b.c);
-      if (h[0] > 75 && h[0] < 330) return;                  // only reds, oranges and golds fall as leaves
-      leaves.push(hex(fromHsl(h[0], clamp(h[1], 0.6, 0.88), clamp(h[2], 0.44, 0.58))));
-      if (h[2] < 0.5) leaves.push(hex(fromHsl(h[0], clamp(h[1], 0.65, 0.9), 0.6)));
-    });
-    while (leaves.length < 4) leaves.push(DEFAULT.leaves[leaves.length]);
-    return { accent: accent, soft: soft, rust: rust, tint: tint, leaves: leaves.slice(0, 6) };
+    // blues and purples need more lightness to read as well as yellows on a dark glass
+    const cool = top[0] > 190 && top[0] < 300;
+    const accent = fromHsl(top[0], clamp(top[1], 0.55, 0.85), cool ? 0.72 : clamp(top[2], 0.62, 0.68));
+    const soft = fromHsl(top[0], clamp(top[1], 0.45, 0.75), 0.88);
+    return { accent: accent, soft: soft, tint: tint, light: light };
   }
 
   /** Samples a decoded image (small and quick) and returns pick()'s colours. */
@@ -91,21 +88,24 @@
     c.width = Math.max(1, Math.round((img.naturalWidth || 1) * k)); c.height = Math.max(1, Math.round((img.naturalHeight || 1) * k));
     const g = c.getContext('2d', { willReadFrequently: true });
     g.drawImage(img, 0, 0, c.width, c.height);
-    return pick(g.getImageData(0, 0, c.width, c.height).data);
+    return pick(g.getImageData(0, 0, c.width, c.height).data, c.width);
   }
 
-  /** Puts the colours on the page as CSS variables. */
+  /** Puts the colours on the page as CSS variables. --scrim-l / --scrim-r: how much to shade each side under text. */
   function apply(p, el) {
     const s = (el || document.body).style, j = function (c) { return c.join(', '); };
     s.setProperty('--ice-rgb', j(p.accent)); s.setProperty('--ice', hex(p.accent));
     s.setProperty('--ice-soft-rgb', j(p.soft)); s.setProperty('--ice-soft', hex(p.soft));
-    s.setProperty('--rust-rgb', j(p.rust)); s.setProperty('--tint-rgb', j(p.tint));
+    s.setProperty('--tint-rgb', j(p.tint));
+    const l = p.light || DEFAULT.light;
+    s.setProperty('--scrim-l', scrim(l.left).toFixed(2)); s.setProperty('--scrim-r', scrim(l.right).toFixed(2));
   }
+  function scrim(lum) { return clamp(0.16 + lum * 0.62, 0.2, 0.66); }
   function clear(el) {
     const s = (el || document.body).style;
-    ['--ice-rgb', '--ice', '--ice-soft-rgb', '--ice-soft', '--rust-rgb', '--tint-rgb'].forEach(function (k) { s.removeProperty(k); });
+    ['--ice-rgb', '--ice', '--ice-soft-rgb', '--ice-soft', '--tint-rgb', '--scrim-l', '--scrim-r'].forEach(function (k) { s.removeProperty(k); });
   }
 
-  const api = { pick: pick, fromImage: fromImage, apply: apply, clear: clear, DEFAULT: DEFAULT, hex: hex };
+  const api = { pick: pick, fromImage: fromImage, apply: apply, clear: clear, scrim: scrim, DEFAULT: DEFAULT, hex: hex };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.FocusPalette = api;
 })(this);

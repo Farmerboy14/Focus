@@ -360,13 +360,61 @@ function tick() {
   if (desktop) desktop.tick();
 }
 
+// ---------- the wallpaper ----------
+
+const WALL_NAME = 'theme-photo.jpg';          // the name from the Fall theme; it can hold any picture type
+
+/** What kind of picture these bytes are. */
+function imageMime(buf) {
+  if (buf[0] === 0xFF && buf[1] === 0xD8) return 'image/jpeg';
+  if (buf[0] === 0x89 && buf[1] === 0x50) return 'image/png';
+  if (buf[0] === 0x42 && buf[1] === 0x4D) return 'image/bmp';
+  if (buf.slice(0, 4).toString('latin1') === 'RIFF' && buf.slice(8, 12).toString('latin1') === 'WEBP') return 'image/webp';
+  if (buf.slice(4, 12).toString('latin1').indexOf('ftypavi') === 0) return 'image/avif';
+  return 'image/jpeg';
+}
+
+function wallPath() { return path.join(USER_DIR, WALL_NAME); }
+
+function writeWall(buf) {
+  const WALL = wallPath();
+  fs.writeFileSync(WALL + '.tmp', buf);
+  fs.renameSync(WALL + '.tmp', WALL);
+  model.settings.themePhotoAt = Date.now();
+  store.save();
+}
+
+/** Takes a picture file (the first one that's readable) as Focus's wallpaper. Returns true if it did. */
+function adoptWall() {
+  for (let i = 0; i < arguments.length; i++) {
+    const src = arguments[i];
+    try {
+      if (!src || !fs.existsSync(src) || !fs.statSync(src).isFile()) continue;
+      const buf = fs.readFileSync(src);
+      if (buf.length < 100 || buf.length > 80 * 1024 * 1024) continue;
+      writeWall(buf);
+      broadcast();
+      if (desktop) desktop.tick();
+      return true;
+    } catch (e) { log('wallpaper: couldn\'t read ' + src + ': ' + e.message); }
+  }
+  return false;
+}
+
+/** First run without a wallpaper: start from the one you had in Windows before Focus took over the desktop. */
+function ensureWall() {
+  if (fs.existsSync(wallPath())) return;
+  const o = model.settings.origWall;
+  if (o && (o.file || o.path)) adoptWall(o.file, o.path);
+}
+
 /** What the still desktop picture shows; when this changes, it's redrawn. */
 function deskKey() {
   const t = now();
   const cur = S.current(model.sched, t);
   return S.dayKey(t) + '|' + cur.preset + '|' + cur.title + '|' + cur.start + '|' + (cur.note || '') + '|' +
     S.upcoming(model.sched, t, 5).map(function (x) { return x.start + x.title + x.preset; }).join(',') + '|' + (clouds ? clouds.info().at : 0) +
-    '|' + model.settings.theme + model.settings.themePhotoAt;
+    '|' + model.settings.themePhotoAt;
 }
 
 // ---------- tray ----------
@@ -564,7 +612,6 @@ function setupIpc() {
     if (a.deskStyle === 'live' || a.deskStyle === 'picture') { model.settings.deskStyle = a.deskStyle; desk = true; }
     if (a.deskSecond === 'day' || a.deskSecond === 'same') { model.settings.deskSecond = a.deskSecond; desk = true; }
     if (typeof a.phoneWifi === 'boolean') model.settings.phoneWifi = a.phoneWifi;
-    if (a.theme === 'night' || a.theme === 'fall') { model.settings.theme = a.theme; if (desktop) desktop.tick(); }
     store.save();
     if (desk && desktop) desktop.apply();
     broadcast();
@@ -627,38 +674,38 @@ function setupIpc() {
     const t = live && /\.jpg$/.test(live) ? 'image/jpeg' : type;
     return 'data:' + t + ';base64,' + fs.readFileSync(live || res('img', name)).toString('base64');
   });
-  // Themes: the fall theme's photo is yours, picked here and kept in your Focus folder (never uploaded).
-  const themePhoto = path.join(USER_DIR, 'theme-photo.jpg');
+  // The wallpaper: one picture for the desktop and the Focus window, kept in your Focus folder (never uploaded).
+  // It's whatever you pick here, or whatever you set in Windows' own settings (the desktop module notices and calls
+  // adoptWall). Kept as the original bytes, so its colour profile is honoured when it's drawn.
   // Picking reads the file and hands it to the settings page, which scales it with Chromium's own decoder.
   // That decoder honours the photo's colour profile (many cameras and phones save Adobe RGB or Display P3);
   // nativeImage ignores it, which made photos look washed out.
   handle('theme:pick', async function () {
     const owner = BrowserWindow.getFocusedWindow() || undefined;
-    const r = await electron.dialog.showOpenDialog(owner, { title: 'Choose a photo for the Fall theme', properties: ['openFile'],
-      filters: [{ name: 'Photos', extensions: ['jpg', 'jpeg', 'png', 'webp', 'avif', 'bmp'] }] });
+    const r = await electron.dialog.showOpenDialog(owner, { title: 'Choose a wallpaper', properties: ['openFile'],
+      filters: [{ name: 'Pictures', extensions: ['jpg', 'jpeg', 'png', 'webp', 'avif', 'bmp'] }] });
     if (r.canceled || !r.filePaths || !r.filePaths[0]) return { canceled: true };
     const f = r.filePaths[0], size = fs.statSync(f).size;
-    if (size > 80 * 1024 * 1024) return { error: 'That photo is too big (over 80 MB).' };
+    if (size > 80 * 1024 * 1024) return { error: 'That picture is too big (over 80 MB).' };
     const ext = path.extname(f).slice(1).toLowerCase();
     const mime = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', avif: 'image/avif', bmp: 'image/bmp' }[ext] || 'image/jpeg';
     return { photo: 'data:' + mime + ';base64,' + fs.readFileSync(f).toString('base64') };
   });
   handle('theme:save', function (dataUrl) {
     const m = /^data:image\/jpeg;base64,(.+)$/.exec(String(dataUrl || ''));
-    if (!m) return { error: 'That photo couldn\'t be saved.' };
+    if (!m) return { error: 'That picture couldn\'t be saved.' };
     const buf = Buffer.from(m[1], 'base64');
-    if (buf.length < 100 || buf[0] !== 0xFF || buf[1] !== 0xD8) return { error: 'That photo couldn\'t be saved.' };
-    fs.writeFileSync(themePhoto + '.tmp', buf);
-    fs.renameSync(themePhoto + '.tmp', themePhoto);
-    model.settings.themePhotoAt = Date.now();
-    model.settings.theme = 'fall';
-    store.save();
-    if (desktop) desktop.tick();
+    if (buf.length < 100 || buf[0] !== 0xFF || buf[1] !== 0xD8) return { error: 'That picture couldn\'t be saved.' };
+    writeWall(buf);
+    if (desktop) { desktop.wallChanged(); desktop.tick(); }
     broadcast();
     return snapshot();
   });
   handle('theme:photo', function () {
-    try { return 'data:image/jpeg;base64,' + fs.readFileSync(themePhoto).toString('base64'); } catch (e) { return ''; }
+    try {
+      const buf = fs.readFileSync(wallPath());
+      return 'data:' + imageMime(buf) + ';base64,' + buf.toString('base64');
+    } catch (e) { return ''; }
   });
   handle('desk:cloudinfo', function () { return clouds ? clouds.info() : { live: false, at: 0 }; });
   handle('flights:get', function (known) { return flights && model.settings.desktop ? flights.get(known) : {}; });
@@ -729,15 +776,17 @@ function init() {
   startLink();
   upgradeNotes();
   watcher.start();
+  ensureWall();
   desktop = makeDesktop({
     electron: electron, watcher: watcher, log: log, baseWeb: baseWeb, uiFile: ui, resFile: res, userDir: USER_DIR,
     model: model, save: function () { store.save(); }, schedKey: deskKey, broadcast: broadcast,
-    input: new DeskInput(log, USER_DIR)
+    input: new DeskInput(log, USER_DIR), adoptWall: adoptWall, wallFile: function () { return fs.existsSync(wallPath()) ? wallPath() : null; }
   });
   desktop.apply();
+  // The night sky (Earth, clouds, flights) is no longer on the desktop, so nothing is downloaded for it.
   clouds = makeClouds({
     fetch: function (u, o) { return electron.net.fetch(u, o); }, userDir: USER_DIR, log: log,
-    enabled: function () { return !!model.settings.desktop; },
+    enabled: function () { return false; },
     onNew: function () {
       const i = clouds.info();
       desktop.windows().forEach(function (w) { if (!w.isDestroyed()) w.webContents.send('desk:clouds', i); });
@@ -747,7 +796,7 @@ function init() {
   clouds.start();
   earthMaps = makeEarthMaps({
     fetch: function (u, o) { return electron.net.fetch(u, o); }, userDir: USER_DIR, log: log,
-    enabled: function () { return !!model.settings.desktop; },
+    enabled: function () { return false; },
     onNew: function () { desktop.windows().forEach(function (w) { if (!w.isDestroyed()) w.webContents.send('desk:maps', true); }); }
   });
   earthMaps.start();

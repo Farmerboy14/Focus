@@ -6,7 +6,20 @@
   const U = window.FocusUI;
   const w = document.getElementById('w');
   const dial = U.Dial(document.getElementById('dial'), { mini: true, glint: false });
-  let st = null, key = '';
+  let st = null, key = '', wallAt = -1;
+
+  /** The accent colour of your wallpaper. */
+  function useWall() {
+    const at = st.settings ? st.settings.themePhotoAt || 0 : 0;
+    if (at === wallAt) return;
+    wallAt = at;
+    api.invoke('theme:photo').then(function (url) {
+      if (!url) { window.FocusPalette.clear(); dial.refresh(); return; }
+      const img = new Image();
+      img.src = url;
+      return img.decode().then(function () { window.FocusPalette.apply(window.FocusPalette.fromImage(img)); dial.refresh(); });
+    }).catch(function () { });
+  }
 
   function render(animate) {
     if (!st) return;
@@ -15,7 +28,7 @@
     const god = cur.preset === 'god';
     const left = S.minutesLeft(cur, t), len = S.lengthMin(cur);
     w.classList.toggle('gold', god);
-    document.getElementById('sky').classList.toggle('dawn', god);
+    useWall();
     dial.setGold(god);
     const k = cur.title + cur.start;
     dial.set(left / len, animate || k !== key);

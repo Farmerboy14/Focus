@@ -31,7 +31,7 @@ public class HomeActivity extends Activity {
     private TextView updText;
     private FlowLayout apps;
     private LinearLayout dock;
-    private int themeAt;
+    private int builtAccent;
     private TextView action;
     private String shownKey = "";
     private long undoUntil;
@@ -43,10 +43,10 @@ public class HomeActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
-        themeAt = Theme.version(this);
         Ui.init(this);
+        builtAccent = Ui.ICE;
+        Theme.migrate(this);
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(Ui.BG);
         sky = new SkyView(this, false);
         root.addView(sky, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
 
@@ -176,33 +176,11 @@ public class HomeActivity extends Activity {
         col.addView(nav, Ui.lp(Ui.MATCH, Ui.WRAP));
 
         setContentView(root);
-        matchWallpaper(this, false);
 
         if (Build.VERSION.SDK_INT >= 33) {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT,
                     new OnBackInvokedCallback() { @Override public void onBackInvoked() { } });
         }
-    }
-
-    /**
-     * Android's app-switching animation shows the phone's wallpaper around the edges.
-     * Setting the home and lock screen wallpaper to the same night sky makes those edges match Focus.
-     */
-    public static void matchWallpaper(final android.content.Context ctx, boolean force) {
-        final android.content.Context c = ctx.getApplicationContext();
-        final android.content.SharedPreferences sp = Store.get(c).prefs();
-        if (!force && sp.getBoolean("wallMatched2", false)) return;
-        sp.edit().putBoolean("wallMatched2", true).apply();
-        new Thread(new Runnable() {
-            @Override public void run() {
-                try {
-                    android.graphics.Bitmap b = Theme.fall(c) && Theme.hasPhoto(c) ? Theme.photo(c)
-                            : android.graphics.BitmapFactory.decodeResource(c.getResources(), R.drawable.sky_night);
-                    android.app.WallpaperManager.getInstance(c).setBitmap(b, null, true,
-                            android.app.WallpaperManager.FLAG_SYSTEM | android.app.WallpaperManager.FLAG_LOCK);
-                } catch (Throwable ignored) { }
-            }
-        }).start();
     }
 
     private void showUpdate(Updater.Info newer) {
@@ -231,7 +209,7 @@ public class HomeActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (themeAt != Theme.version(this)) { recreate(); return; }   // a new theme or photo: build the screen again
+        if (Theme.changed(this, builtAccent)) { recreate(); return; }   // a new wallpaper: build the screen in its colours
         render(true);
         Sync.ensure(this);
         Updater.check(this, false, new Updater.Callback() {

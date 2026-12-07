@@ -1,88 +1,98 @@
 package com.caleb.focus;
 
+import android.app.WallpaperColors;
+import android.app.WallpaperManager;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import android.graphics.ColorSpace;
-import android.graphics.ImageDecoder;
-import android.net.Uri;
+import android.graphics.Color;
+import android.os.Build;
 
 import java.io.File;
-import java.io.FileOutputStream;
 
 /**
- * Themes. Night: the starry sky and ice blue. Fall: your own photo as the background (it stays on the phone,
- * in Focus's private files) with warm amber accents and leaves drifting down.
- * Time with God keeps its dawn sky in every theme.
+ * The look follows your wallpaper. Focus shows the phone's own wallpaper behind every screen (change it in
+ * Android's Wallpaper & style and Focus fits it), and takes its accent colour from it: Material You's accent on
+ * Android 12 and up, or the wallpaper's main colour before that. Gold stays for Time with God.
  */
 public final class Theme {
     private Theme() { }
 
-    public static final String NIGHT = "night", FALL = "fall";
-    private static Bitmap photo;
-    private static long photoStamp = -1;
+    public static final int DEFAULT_ACCENT = 0xFFA8C7FA;
 
     static SharedPreferences prefs(Context c) { return Store.get(c).prefs(); }
 
-    public static String get(Context c) { return prefs(c).getString("theme", NIGHT); }
-    public static boolean fall(Context c) { return FALL.equals(get(c)); }
-
-    /** Bumped whenever the theme or its photo changes, so open screens know to redraw themselves. */
-    public static int version(Context c) { return prefs(c).getInt("themeVersion", 0); }
-    private static void bump(Context c) { prefs(c).edit().putInt("themeVersion", version(c) + 1).apply(); }
-
-    public static void set(Context c, String theme) {
-        prefs(c).edit().putString("theme", theme).apply();
-        bump(c);
-        apply(c);
-    }
-
-    /** The colours that follow the theme. */
+    /** Sets the colours that follow the wallpaper. */
     public static void apply(Context c) {
-        if (fall(c)) {
-            Ui.ICE = 0xFFF0B27A;        // amber
-            Ui.ICE_SOFT = 0xFFF8D9B8;
-            Ui.BG = 0xFF0D0907;
-        } else {
-            Ui.ICE = 0xFFAACFF6;
-            Ui.ICE_SOFT = 0xFFCFE0FA;
-            Ui.BG = 0xFF07090E;
-        }
+        int a = accent(c);
+        Ui.ICE = a;
+        Ui.ICE_SOFT = tone(a, 0.5f, 0.88f);
+        Ui.BG = 0xFF0E0F11;
         Ui.BORDER_ICE = Ui.ice(0x1F);
     }
 
-    static File photoFile(Context c) { return new File(c.getFilesDir(), "theme_photo.jpg"); }
-    public static boolean hasPhoto(Context c) { return photoFile(c).exists(); }
-
-    /** The chosen photo, decoded once and kept while it's unchanged. */
-    public static synchronized Bitmap photo(Context c) {
-        File f = photoFile(c);
-        if (!f.exists()) { photo = null; photoStamp = -1; return null; }
-        if (photo == null || photoStamp != f.lastModified()) {
-            photo = BitmapFactory.decodeFile(f.getAbsolutePath());
-            photoStamp = f.lastModified();
-        }
-        return photo;
+    /** The wallpaper's accent, made light enough to read on dark glass. */
+    public static int accent(Context c) {
+        try {
+            if (Build.VERSION.SDK_INT >= 31) return c.getColor(android.R.color.system_accent1_200);
+        } catch (Throwable ignored) { }
+        try {
+            WallpaperColors wc = WallpaperManager.getInstance(c).getWallpaperColors(WallpaperManager.FLAG_SYSTEM);
+            if (wc != null) return tone(wc.getPrimaryColor().toArgb(), -1f, -1f);
+        } catch (Throwable ignored) { }
+        return DEFAULT_ACCENT;
     }
 
-    /** Copies a picked photo into Focus's own files, upright and no bigger than 2400 px on the long side. */
-    public static void savePhoto(Context c, Uri uri) throws Exception {
-        ImageDecoder.Source src = ImageDecoder.createSource(c.getContentResolver(), uri);
-        Bitmap b = ImageDecoder.decodeBitmap(src, new ImageDecoder.OnHeaderDecodedListener() {
-            @Override public void onHeaderDecoded(ImageDecoder d, ImageDecoder.ImageInfo info, ImageDecoder.Source s) {
-                int w = info.getSize().getWidth(), h = info.getSize().getHeight();
-                float k = Math.min(1f, 2400f / Math.max(w, h));
-                d.setTargetSize(Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k)));
-                d.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
-                // convert wide-gamut photos (Display P3, Adobe RGB) to sRGB so the saved JPEG keeps its true colours
-                d.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB));
+    /** A colour with its lightness (and saturation) pulled into a readable range; -1 keeps it within bounds. */
+    static int tone(int argb, float sat, float light) {
+        float[] hsl = new float[3];
+        android.graphics.Color.colorToHSV(argb, hsl);           // h, s, v
+        float h = hsl[0], s = hsl[1], v = hsl[2];
+        // HSV -> HSL
+        float l = v * (1 - s / 2f);
+        float sl = (l == 0 || l == 1) ? 0 : (v - l) / Math.min(l, 1 - l);
+        if (sl < 0.12f) return DEFAULT_ACCENT;                   // a grey wallpaper: keep the calm blue
+        sl = sat >= 0 ? sat : Math.max(0.5f, Math.min(0.85f, sl));
+        l = light >= 0 ? light : Math.max(0.66f, Math.min(0.74f, l));
+        // HSL -> RGB
+        float cc = (1 - Math.abs(2 * l - 1)) * sl, x = cc * (1 - Math.abs((h / 60f) % 2 - 1)), m = l - cc / 2;
+        float r, g, b;
+        if (h < 60) { r = cc; g = x; b = 0; } else if (h < 120) { r = x; g = cc; b = 0; } else if (h < 180) { r = 0; g = cc; b = x; }
+        else if (h < 240) { r = 0; g = x; b = cc; } else if (h < 300) { r = x; g = 0; b = cc; } else { r = cc; g = 0; b = x; }
+        return Color.rgb(Math.round((r + m) * 255), Math.round((g + m) * 255), Math.round((b + m) * 255));
+    }
+
+    /** A bright wallpaper (one that wants dark text): the screens shade it more so white text stays readable. */
+    public static boolean bright(Context c) {
+        try {
+            WallpaperColors wc = WallpaperManager.getInstance(c).getWallpaperColors(WallpaperManager.FLAG_SYSTEM);
+            if (wc != null && Build.VERSION.SDK_INT >= 31) return (wc.getColorHints() & WallpaperColors.HINT_SUPPORTS_DARK_TEXT) != 0;
+        } catch (Throwable ignored) { }
+        return false;
+    }
+
+    /** True when the wallpaper's colours no longer match what this screen was built with. */
+    public static boolean changed(Context c, int builtWith) { return accent(c) != builtWith; }
+
+    /**
+     * Moving from the old themes: if you were using Fall with your own photo, that photo becomes the phone's
+     * wallpaper once, so the home screen looks the way it did. After that the wallpaper is yours to change.
+     */
+    public static void migrate(final Context ctx) {
+        final Context c = ctx.getApplicationContext();
+        final SharedPreferences sp = prefs(c);
+        if (sp.getBoolean("wallMigrated3", false)) return;
+        sp.edit().putBoolean("wallMigrated3", true).apply();
+        final File f = new File(c.getFilesDir(), "theme_photo.jpg");
+        if (!"fall".equals(sp.getString("theme", "")) || !f.exists()) return;
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    Bitmap b = BitmapFactory.decodeFile(f.getAbsolutePath());
+                    if (b != null) WallpaperManager.getInstance(c).setBitmap(b, null, true, WallpaperManager.FLAG_SYSTEM | WallpaperManager.FLAG_LOCK);
+                } catch (Throwable ignored) { }
             }
-        });
-        File tmp = new File(c.getFilesDir(), "theme_photo.tmp");
-        FileOutputStream out = new FileOutputStream(tmp);
-        try { b.compress(Bitmap.CompressFormat.JPEG, 90, out); } finally { out.close(); }
-        if (!tmp.renameTo(photoFile(c))) throw new Exception("could not save the photo");
-        bump(c);
+        }).start();
     }
 }

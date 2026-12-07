@@ -2,8 +2,9 @@
 // Focus on the desktop: your day drawn behind the desktop icons, like a live wallpaper.
 //
 // Live: one window per screen, tucked into Explorer's wallpaper layer under the icons (watcher.js does the
-// Windows part). The Windows wallpaper itself is set to the plain night sky underneath, so nothing jarring
-// shows while the live layer re-attaches, and the original wallpaper is saved to put back when this is off.
+// Windows part). The Windows wallpaper itself is set to the same picture Focus shows, so nothing jarring shows
+// while the live layer re-attaches, and the original wallpaper is saved to put back when this is off.
+// If you change the wallpaper in Windows' own settings, Focus takes that picture as its wallpaper too.
 // Picture: if the live layer can't attach (or you pick it), a still picture of the day becomes the Windows
 // wallpaper and is redrawn whenever the block changes.
 const fs = require('fs');
@@ -150,13 +151,43 @@ function makeDesktop(o) {
     return !!(r && r.ok);
   }
 
-  /** The plain sky under the live layer. Only set when it isn't already ours (on 24H2 this resets Explorer's layer). */
+  /** The picture under the live layer: Focus's wallpaper (or the night sky if there's none yet). Only set when it changed. */
   async function setSkyBase() {
     const dest = path.join(o.userDir, 'desktop-sky.jpg');
+    const src = (o.wallFile && o.wallFile()) || o.resFile('img', 'desk_night.jpg');
+    const stamp = String(settings().themePhotoAt || 0);
     const cur = await o.watcher.request('wallget', []);
-    if (cur && cur.path && path.resolve(cur.path).toLowerCase() === dest.toLowerCase() && fs.existsSync(dest)) return;
-    try { fs.copyFileSync(o.resFile('img', 'desk_night.jpg'), dest); } catch (e) { log('desktop: ' + e.message); return; }
-    await setWallpaper(dest);
+    if (cur && cur.path && path.resolve(cur.path).toLowerCase() === dest.toLowerCase() && fs.existsSync(dest) && settings().baseAt === stamp) return;
+    try { fs.copyFileSync(src, dest); } catch (e) { log('desktop: ' + e.message); return; }
+    if (await setWallpaper(dest)) { settings().baseAt = stamp; o.save(); }
+  }
+
+  /**
+   * You set a new wallpaper in Windows: Focus takes it as its own (and as the one to put back when it's turned off),
+   * then puts its layer back over it.
+   */
+  let wallBusy = false;
+  async function watchWall() {
+    if (!active || !canSetWall || wallBusy || !o.adoptWall) return;
+    wallBusy = true;
+    try {
+      const cur = await o.watcher.request('wallget', []);
+      if (!cur || !cur.path || inUserDir(cur.path)) return;
+      const ok = o.adoptWall(cur.path, path.join(process.env.APPDATA || '', 'Microsoft', 'Windows', 'Themes', 'TranscodedWallpaper'));
+      if (!ok) return;
+      log('desktop: you set a new wallpaper in Windows (' + cur.path + '), Focus is using it');
+      // keep a copy to put back when Focus is turned off (the picture in Windows' settings may move or go)
+      let file = '';
+      try {
+        const ext = (path.extname(cur.path) || '.jpg').toLowerCase();
+        file = path.join(o.userDir, 'original-wallpaper' + (ext.length <= 5 ? ext : '.jpg'));
+        fs.copyFileSync(cur.path, file);
+      } catch (e) { file = ''; }
+      settings().origWall = { file: file, path: cur.path, style: cur.style || '', tile: cur.tile || '' };
+      o.save();
+      if (mode === 'live') await setSkyBase();
+      else if (mode === 'picture') { picKey = ''; refreshPicture(); }
+    } finally { wallBusy = false; }
   }
 
   async function restoreOriginal() {
@@ -353,13 +384,15 @@ function makeDesktop(o) {
     if (wantPicture()) {
       if (canSetWall) startPicture(settings().deskStyle === 'picture' ? '' : why);
       else setMode('unsupported', 'Windows wouldn\'t let Focus change the wallpaper.');
+      clearInterval(checkTimer);
+      checkTimer = setInterval(function () { watchWall().catch(oops); }, CHECK_MS);
       return;
     }
     if (canSetWall) await setSkyBase();
     if (!active) return;
     await buildLive();
     clearInterval(checkTimer);
-    checkTimer = setInterval(function () { checkLive().catch(oops); }, CHECK_MS);
+    checkTimer = setInterval(function () { checkLive().catch(oops); watchWall().catch(oops); }, CHECK_MS);
   }
 
   async function stop(restore) {
@@ -389,6 +422,10 @@ function makeDesktop(o) {
         if (stale) scheduleRebuild(200);
       }
     },
+    /** You picked a new wallpaper in Focus: put it under the live layer too. */
+    /** For the tests: look for a new Windows wallpaper now. */
+    checkWall: function () { return watchWall(); },
+    wallChanged: function () { if (active && mode === 'live' && canSetWall) setSkyBase().catch(oops); },
     /** Called on every tick; redraws the picture when the block changes. */
     tick: function () { if (active && mode === 'picture') refreshPicture(); },
     /** A screen was added, removed or rescaled. */

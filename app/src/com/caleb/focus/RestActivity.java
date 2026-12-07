@@ -47,7 +47,6 @@ public class RestActivity extends Activity {
         getWindow().setAttributes(lp);
 
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(Ui.BG);
         SkyView sky = new SkyView(this, true);
         sky.setVeil(0.6f);
         root.addView(sky, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));

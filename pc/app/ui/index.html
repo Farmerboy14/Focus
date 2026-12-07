@@ -9,11 +9,9 @@
 </head>
 <body>
 <div class="win" id="win" data-view="home">
+  <div class="backdrop" id="backdrop" aria-hidden="true"></div>
   <div class="sky" id="sky" aria-hidden="true">
-    <img src="../res/img/sky_night.jpg" alt="">
-    <img class="dawn" src="../res/img/sky_dawn.jpg" alt="">
     <div class="veil"></div>
-    <div class="dusthost" id="dust"></div>
   </div>
 
   <header class="titlebar">
@@ -27,7 +25,7 @@
 
   <nav class="rail" id="rail" aria-label="Focus">
     <button data-go="home" class="nav">Home</button>
-    <button data-go="today" class="nav">Today</button>
+    <button data-go="today" class="nav">Schedule</button>
     <button data-go="presets" class="nav">Presets</button>
     <button data-go="god" class="nav godnav">Time with God</button>
     <button data-go="bible" class="nav">Bible</button>
@@ -68,21 +66,31 @@
       </div>
     </section>
 
-    <!-- TODAY -->
+    <!-- SCHEDULE (the week) -->
     <section class="view v-today" id="v-today">
       <div class="pagehead it" style="--i:0">
         <div>
-          <span class="label">THE WEEK</span>
-          <h1 id="todayTitle">Today</h1>
-          <p class="muted sub" id="todaySub"></p>
+          <span class="label">YOUR WEEK</span>
+          <h1>Schedule</h1>
+          <p class="muted sub" id="todaySub">Drag a block to slide it, drag its top or bottom edge to change the time, click empty time to add one. Hold Shift for 5-minute steps.</p>
         </div>
         <div class="todaybtns">
-          <button class="btn" id="copyWeekdays">Copy this day to Mon–Fri</button>
+          <button class="btn hidden" id="undoBtn">Undo</button>
           <button class="btn" id="addBlock">+ Add block</button>
         </div>
       </div>
-      <div class="ptabs daytabs it" style="--i:1" id="dayTabs" role="tablist" aria-label="Day of the week"></div>
-      <div class="blocklist it" style="--i:2" id="blockList"></div>
+      <div class="wkhost it" style="--i:1" id="weekGrid"></div>
+      <div class="wktip mono" id="wkTip" aria-hidden="true"></div>
+      <div class="daymenu card" id="dayMenu" role="dialog" aria-label="Copy a day">
+        <span class="label" id="dmHead">COPY MONDAY TO</span>
+        <div class="dmdays" id="dmDays"></div>
+        <div class="row">
+          <button class="linkbtn plain" id="dmWeekdays">Mon–Fri</button>
+          <button class="linkbtn plain" id="dmClear">Clear this day</button>
+          <span class="grow"></span>
+          <button class="btn" id="dmCopy" disabled>Copy</button>
+        </div>
+      </div>
     </section>
 
     <!-- PRESETS -->
@@ -246,8 +254,8 @@
           </div>
           </div>
           <div class="card scard it" style="--i:2">
-            <div class="row between srow"><span>Theme</span><div class="seg" id="theme"><button data-v="night">Night</button><button data-v="fall">Fall</button></div></div>
-            <div class="row between srow themeopt"><span class="muted small" id="themeMsg"></span><button class="btn" id="themePick">Choose photo…</button></div>
+            <div class="row between srow"><span>Your week<br><span class="muted small">Blocks, times and presets for every day</span></span><button class="btn" id="editWeek">Edit schedule</button></div>
+            <div class="row between srow"><span class="wallrow"><span class="wallthumb" id="wallThumb"></span><span>Wallpaper<br><span class="muted small" id="wallMsg"></span></span></span><button class="btn" id="wallPick">Choose picture…</button></div>
             <div class="row between srow"><span>Your day on the desktop</span><button class="toggle plain" id="tDesk" role="switch" aria-label="Your day on the desktop"></button></div>
             <div class="row between srow deskopt"><span>Side</span><div class="seg" id="deskSide"><button data-v="left">Left</button><button data-v="right">Right</button></div></div>
             <div class="row between srow deskopt"><span>Second screen</span><div class="seg" id="deskSecond"><button data-v="day">Day map</button><button data-v="same">Same</button></div></div>
@@ -312,6 +320,8 @@
   <div class="toast" id="toast" role="status"></div>
 </div>
 <script src="../lib/schedule.js"></script>
+<script src="weekgrid.js"></script>
+<script src="palette.js"></script>
 <script src="../lib/bible.js"></script>
 <script src="common.js"></script>
 <script src="app.js"></script>
