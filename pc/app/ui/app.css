@@ -1,6 +1,6 @@
 /* Main window layout */
 .win { position: relative; height: 100vh; display: grid; overflow: clip; grid-template-columns: 212px minmax(0, 1fr); grid-template-rows: 44px minmax(0, 1fr); }
-.backdrop { position: absolute; inset: -60px; z-index: 0; pointer-events: none; background: linear-gradient(160deg, #2C3038 0%, #16181C 55%, #0E0F12 100%) center / cover no-repeat;
+.backdrop { position: absolute; inset: -150px; z-index: 0; pointer-events: none; background: linear-gradient(160deg, #2C3038 0%, #16181C 55%, #0E0F12 100%) center / cover no-repeat;
   filter: blur(46px) saturate(1.2) brightness(.5); }
 .grow { flex: 1 1 auto; }
 .row { display: flex; align-items: center; gap: 8px; }

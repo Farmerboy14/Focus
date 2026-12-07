@@ -84,6 +84,37 @@ function pushState() {
   link.send('state', { sched: S.wire(model.sched) }).then(function (ok) { if (!ok) log('state push failed'); });
 }
 
+/** The blocks of a week (times, titles, presets; not notes), as a short fingerprint. */
+function weekSig(days) {
+  const n = S.normalize({ v: 2, days: days, names: {}, editedAt: 0 });
+  return require('crypto').createHash('sha1').update(JSON.stringify(S.DAY_KEYS.map(function (k) {
+    return n.days[k].map(function (b) { return [b.start, b.end, b.title, b.preset]; });
+  }))).digest('hex').slice(0, 16);
+}
+
+// The week Focus shipped with before December 2026, and when the reworked plan came out. A week still exactly
+// like the old one moves to the new plan once; dated to the plan's release, so a week you've edited since on the
+// phone still wins when they sync.
+const OLD_PLAN_SIG = '407f908beb679d75';
+const PLAN_AT = Date.parse('2026-12-07T15:00:00Z');
+
+function planWeek() { return JSON.parse(fs.readFileSync(res('week.json'), 'utf8')); }
+
+function upgradePlan() {
+  if ((model.settings.planAt || 0) >= PLAN_AT) return;
+  model.settings.planAt = PLAN_AT;
+  try {
+    if (weekSig(model.sched.days) === OLD_PLAN_SIG && (model.sched.editedAt || 0) < PLAN_AT) {
+      const next = S.normalize({ v: 2, days: planWeek(), names: model.sched.names, editedAt: PLAN_AT }, model.sched);
+      next.editedAt = PLAN_AT;
+      model.sched = next;
+      log('schedule: moved the untouched starting week to the new plan');
+      setTimeout(pushState, 5000);
+    }
+  } catch (e) { log('schedule: ' + e.message); }
+  store.save();
+}
+
 /** Takes the phone's week if it's version 2 and newer. Never sends anything back. */
 function applyRemote(sc) {
   if (!S.isV2(sc)) { if (sc) log('ignored a state in the old one-day format'); return false; }
@@ -578,6 +609,7 @@ function handle(name, fn) {
 
 function setupIpc() {
   handle('state:get', function () { return snapshot(); });
+  handle('sched:plan', function () { try { return planWeek(); } catch (e) { return null; } });
   handle('sched:set', function (a) {
     a = a || {};
     const days = Object.assign({}, model.sched.days, a.days && typeof a.days === 'object' ? a.days : {});
@@ -777,6 +809,7 @@ function init() {
   upgradeNotes();
   watcher.start();
   ensureWall();
+  upgradePlan();
   desktop = makeDesktop({
     electron: electron, watcher: watcher, log: log, baseWeb: baseWeb, uiFile: ui, resFile: res, userDir: USER_DIR,
     model: model, save: function () { store.save(); }, schedKey: deskKey, broadcast: broadcast,

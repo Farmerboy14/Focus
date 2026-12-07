@@ -1,6 +1,6 @@
 {
-  "version": 21,
-  "name": "1.13",
+  "version": 22,
+  "name": "1.13.1",
   "minBootstrap": 1,
-  "notes": "Edit your week in a grid: drag blocks and edges, click to add, copy days. A plain look that follows your wallpaper (set it in Windows or in Focus)."
+  "notes": "Your PC moves to the new planned week (unless you'd changed it; then use the button on the Schedule page). The desktop now checks it covers the whole screen and fixes itself."
 }

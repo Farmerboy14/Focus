@@ -218,6 +218,12 @@
     if (!undo.length) $('undoBtn').classList.add('hidden');
   }
   $('undoBtn').addEventListener('click', undoLast);
+  $('usePlan').addEventListener('click', function () {
+    call('sched:plan').then(function (plan) {
+      if (!plan) { toast('The planned week couldn\u2019t be loaded.'); return; }
+      change(plan, 'Your week now follows the plan. Undo puts yours back.');
+    });
+  });
   document.addEventListener('keydown', function (e) {
     if (view === 'today' && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !editing && !/INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || '')) { e.preventDefault(); undoLast(); }
   });

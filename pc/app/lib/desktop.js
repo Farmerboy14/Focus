@@ -236,7 +236,9 @@ function makeDesktop(o) {
     });
     if (!(await waitReady(win)) || win.isDestroyed()) return null;
     entry.hwnd = hwndOf(win);
-    const p = physical(b);
+    // a pixel past every edge, so rounding at odd screen scales can't leave a hairline of the wallpaper showing
+    const q = physical(b);
+    const p = { x: q.x - 1, y: q.y - 1, width: q.width + 2, height: q.height + 2 };
     const r = await o.watcher.request('desk', [entry.hwnd, p.x, p.y, p.width, p.height]);
     if (r === null) {
       // The Windows helper didn't answer at all: not the desktop's fault, so don't count it.
@@ -255,6 +257,9 @@ function makeDesktop(o) {
     entry.phys = p;
     entry.paused = false;
     win.showInactive();
+    // Chromium sometimes settles at its own idea of the size just after it's shown: check twice and put it right
+    setTimeout(function () { fit(entry); }, 1500);
+    setTimeout(function () { fit(entry); }, 6000);
     return entry;
   }
 
@@ -298,12 +303,21 @@ function makeDesktop(o) {
     }
   }
 
+  /** Makes sure a live window covers its whole screen (see Fit in watcher.js). */
+  async function fit(w) {
+    if (!w || !w.phys || !w.hwnd || w.win.isDestroyed()) return;
+    const p = w.phys;
+    const r = await o.watcher.request('deskfit', [w.hwnd, p.x, p.y, p.width, p.height]);
+    if (r && r.fixed) log('desktop: the live layer didn\'t cover the screen (' + JSON.stringify(r.was) + ', wanted ' + [p.x, p.y, p.width, p.height].join(',') + '), now ' + JSON.stringify(r.now));
+  }
+
   async function checkLive() {
     if (!active || mode !== 'live') return;
     for (const w of wins) {
       if (w.win.isDestroyed()) { scheduleRebuild(1000); return; }
       const r = await o.watcher.request('deskok', [w.hwnd]);
       if (r && r.ok === false) { log('desktop: live layer lost (' + r.why + '), re-attaching'); scheduleRebuild(500); return; }
+      await fit(w);
     }
   }
 

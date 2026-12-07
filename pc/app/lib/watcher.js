@@ -110,6 +110,25 @@ public static class FocusDesk {
     return Res(raised ? "raised" : "progman", "");
   }
 
+  /**
+   * Covers the whole screen? Windows can leave the live window short or offset (screen scaling, a second monitor,
+   * Explorer restarting), which shows a strip of the plain wallpaper along an edge. Puts it back if so.
+   */
+  public static string Fit(long hwnd, int x, int y, int w, int h) {
+    Aware();
+    IntPtr me = new IntPtr(hwnd);
+    if (!IsWindow(me)) return "{\"ok\":false}";
+    FocusWin.RECT r;
+    FocusWin.GetWindowRect(me, out r);
+    if (r.Left == x && r.Top == y && r.Right - r.Left == w && r.Bottom - r.Top == h) return "{\"ok\":true}";
+    IntPtr parent = GetAncestor(me, 1);
+    Place(me, parent, IntPtr.Zero, x, y, w, h);
+    FocusWin.RECT n;
+    FocusWin.GetWindowRect(me, out n);
+    return "{\"ok\":true,\"fixed\":true,\"was\":[" + r.Left + "," + r.Top + "," + (r.Right - r.Left) + "," + (r.Bottom - r.Top) + "],\"now\":[" +
+      n.Left + "," + n.Top + "," + (n.Right - n.Left) + "," + (n.Bottom - n.Top) + "]}";
+  }
+
   /** Still in place? On 24H2 also puts it back under the icons and over Explorer's own wallpaper layer. */
   public static string Check(long hwnd) {
     IntPtr me = new IntPtr(hwnd);
@@ -286,6 +305,7 @@ while ($true) {
         switch ($parts[2]) {
           'desk' { $r = [FocusDesk]::Embed([long]$parts[3], [int]$parts[4], [int]$parts[5], [int]$parts[6], [int]$parts[7]) }
           'deskok' { $r = [FocusDesk]::Check([long]$parts[3]) }
+          'deskfit' { $r = [FocusDesk]::Fit([long]$parts[3], [int]$parts[4], [int]$parts[5], [int]$parts[6], [int]$parts[7]) }
           'wallget' { $r = [FocusDesk]::WallGet() }
           'phonefind' { $r = [FocusPhone]::Find([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($parts[3]))).ToString() }
           'phoneown' { $r = [FocusPhone]::Own([long]$parts[3], [long]$parts[4], [int]$parts[5], [int]$parts[6], [int]$parts[7], [int]$parts[8]).ToString().ToLower() }
