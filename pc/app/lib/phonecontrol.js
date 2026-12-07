@@ -195,8 +195,8 @@ function makePhoneControl(o) {
   function send(buf) { if (sock && state === 'live') { try { sock.write(buf); return true; } catch (e) { } } return false; }
 
   let buttons = 0, mouseOn = false, readyAt = 0, pending = null, flushTimer = null;
-  // Android shows a pointer for as long as a mouse is plugged in, so the virtual mouse is plugged in on the way over
-  // and unplugged on the way back. A new mouse takes a moment to be noticed, so movement in that moment is saved up.
+  // The virtual mouse is plugged in the first time the pointer crosses over (so the phone shows no pointer before
+  // then). A new mouse takes a moment to be noticed, so movement in that moment is saved up.
   const PLUG_MS = 200;
   function sendMouse(dx, dy, wheel, pan) {
     mouseReports(buttons, dx, dy, wheel, pan).forEach(function (r) { send(uhidInput(ID_MOUSE, r)); });
@@ -225,15 +225,6 @@ function makePhoneControl(o) {
         return;
       }
       sendMouse(dx, dy, wheel, pan);
-    },
-    /** Unplugs the virtual mouse, so the phone's pointer goes away. */
-    hideMouse: function () {
-      clearTimeout(flushTimer); flushTimer = null; pending = null;
-      if (!mouseOn) return;
-      buttons = 0;
-      send(uhidInput(ID_MOUSE, [0, 0, 0, 0, 0]));
-      send(uhidDestroy(ID_MOUSE));
-      mouseOn = false;
     },
     /** A keyboard report: modifier bits and up to six HID key codes. */
     keys: function (mods, codes) {

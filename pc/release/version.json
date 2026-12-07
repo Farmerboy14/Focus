@@ -1,6 +1,6 @@
 {
-  "version": 28,
-  "name": "1.15.1",
+  "version": 29,
+  "name": "1.15.2",
   "minBootstrap": 1,
-  "notes": "Coming back from the phone now takes the phone's pointer away too, instead of leaving it on the phone's edge until you tap."
+  "notes": "Coming back from the phone tucks the phone's pointer away into its far bottom corner (out of sight), and brings it back into view when you cross over again."
 }

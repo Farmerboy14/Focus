@@ -89,7 +89,8 @@ function makePhoneBridge(o) {
         kb.reset();
         o.control.wake();
         // start at the phone's near edge, so the pointer seems to carry straight on from the PC
-        o.control.mouse(zone && zone.side === 'left' ? 4000 : -4000, 0, 0);
+        // (and up out of the corner it was tucked into when it last left)
+        o.control.mouse(zone && zone.side === 'left' ? 4000 : -4000, -400, 0);
         clearInterval(aliveTimer);
         aliveTimer = setInterval(function () { if (o.control.state() === 'live') o.mouse.alive(); else o.mouse.leave(); }, 700);
         o.mouse.alive();
@@ -125,7 +126,9 @@ function makePhoneBridge(o) {
         clearInterval(aliveTimer); aliveTimer = null;
         kb.reset();
         o.control.release();
-        o.control.hideMouse();               // otherwise the phone's pointer stays put on its edge
+        // The phone keeps showing its pointer even with the mouse gone, so it's tucked into the far bottom corner,
+        // where only the arrow's tip fits and the screen's rounded corner hides that.
+        o.control.mouse(zone && zone.side === 'left' ? -4000 : 4000, 8000, 0);
         if (p[1] && p[1] !== 'edge') o.log('phone mouse: back on the PC (' + p[1] + ')');
         showFresh();
         break;

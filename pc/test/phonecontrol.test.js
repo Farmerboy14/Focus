@@ -57,6 +57,34 @@ test('the edge beside the phone: the rightmost screen\'s right edge, the bottom 
   assert.deepStrictEqual([scaled.edgeX, scaled.y1, scaled.y2], [1919, 0, 593], 'in real pixels at 125%');
 });
 
+test('leaving tucks the phone\'s pointer into the far bottom corner; crossing brings it back into view', () => {
+  const { EventEmitter } = require('events');
+  const calls = [];
+  const control = {
+    state: () => 'live', onState: () => {}, wake: () => calls.push('wake'), release: () => calls.push('release'),
+    mouse: (dx, dy, b) => calls.push(['mouse', dx, dy, b]), keys: () => {}, start: () => {}, stop: () => {}
+  };
+  const mouse = new EventEmitter();
+  Object.assign(mouse, { zone: () => {}, arm: () => {}, alive: () => {}, leave: () => {}, start: () => {}, stop: () => {} });
+  const disp = { bounds: { x: 0, y: 0, width: 1920, height: 1080 }, workArea: { x: 0, y: 0, width: 1920, height: 1040 } };
+  const electron = {
+    screen: { getAllDisplays: () => [disp], getPrimaryDisplay: () => disp, on: () => {} },
+    BrowserWindow: function () { throw new Error('no window expected'); },
+    ipcMain: { handle: () => {} }
+  };
+  const settings = { phoneSide: 'right', phoneSpot: 'bottom' };
+  const bridge = B.makePhoneBridge({ electron, control, mouse, files: null, log: () => {}, settings: () => settings, baseWeb: () => ({}), uiFile: (f) => f });
+  const plat = Object.getOwnPropertyDescriptor(process, 'platform');
+  Object.defineProperty(process, 'platform', { value: 'win32' });
+  try { bridge.start(); } finally { Object.defineProperty(process, 'platform', plat); }
+  mouse.emit('line', 'enter 0.500');
+  assert.deepStrictEqual(calls.slice(0, 2), ['wake', ['mouse', -4000, -400, 0]], 'to the near (left) edge and up out of the corner');
+  mouse.emit('line', 'm 5 2');
+  mouse.emit('line', 'leave edge');
+  assert.deepStrictEqual(calls.slice(-2), ['release', ['mouse', 4000, 8000, 0]], 'buttons let go, then off to the bottom-right corner');
+  bridge.stop();
+});
+
 test('a whole session against a fake phone: server pushed and started, then a virtual mouse and keyboard', async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'focus-pc-'));
   const got = [];
@@ -108,9 +136,7 @@ esac
   await new Promise((r) => setTimeout(r, 250));
   ctl.keys(0x02, [0x04]);
   ctl.release();
-  ctl.hideMouse();
-  ctl.mouse(3, 3, 0);                                   // and back again
-  await new Promise((r) => setTimeout(r, 350));
+  await new Promise((r) => setTimeout(r, 100));
   const all = Buffer.concat(got);
   // keyboard (id 1) at once, then the mouse (id 2)
   assert.strictEqual(all[0], 12); assert.strictEqual(all.readUInt16BE(1), 1);
@@ -125,9 +151,7 @@ esac
   assert.strictEqual(steps[0][0], 1, 'with the left button held');
   assert.ok(all.indexOf(Buffer.from([13, 0, 1, 0, 8, 0x02, 0, 0x04, 0, 0, 0, 0, 0])) > 0, 'shift + A');
   assert.ok(all.indexOf(Buffer.from([13, 0, 1, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0])) > 0, 'and everything let go');
-  const gone = all.indexOf(Buffer.from([14, 0, 2]));
-  assert.ok(gone > first, 'leaving unplugs the mouse, so its pointer goes away');
-  assert.ok(all.indexOf(Buffer.from('Focus mouse'), gone) > gone, 'and crossing again plugs it back in');
+  assert.strictEqual(all.indexOf(Buffer.from('Focus mouse'), m + 20), -1, 'plugged in once');
   assert.deepStrictEqual(states.slice(0, 2), ['starting', 'live']);
   ctl.stop();
   server.close();
