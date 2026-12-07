@@ -7,6 +7,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
+const { makePhoneFiles } = require('./phonefiles');
 
 const TITLE = 'Focus phone';
 const GAP = 10;        // between the floating screen and the chin
@@ -14,6 +15,8 @@ const CHIN = 84;       // the widget, living on under the phone as its chin
 const SCREEN_RADIUS = 30;
 const ANIM_MS = 480;
 const DEFAULT_ASPECT = 1280 / 2856; // Pixel 10 Pro, until scrcpy reports the real size
+const TRAY = 156;      // the strip of the phone's files beside the screen
+const TRAY_GAP = 12;
 
 function makePhone(o) {
   // o: { electron, watcher, log, baseWeb, uiFile, model, save, widget(): BrowserWindow|null, setWidgetVisible(bool) }
@@ -26,6 +29,15 @@ function makePhone(o) {
   let lastOpen = 0, tail = [], plan = [], step = 0, keeper = null;
 
   function settings() { return o.model.settings; }
+  const files = makePhoneFiles({
+    adb: async function () {
+      const exe = await findScrcpy();
+      if (!exe) return null;
+      const a = path.join(path.dirname(exe), process.platform === 'win32' ? 'adb.exe' : 'adb');
+      return isFile(a) ? a : null;
+    },
+    settings: settings, userDir: o.userDir || require('os').tmpdir(), log: log, nativeImage: o.electron.nativeImage
+  });
   function send(ch, data) { if (stage && !stage.isDestroyed()) stage.webContents.send(ch, data); }
   function status(kind, message, extra) { send('phone:status', Object.assign({ kind: kind, message: message || '' }, extra || {})); }
 
@@ -113,13 +125,17 @@ function makePhone(o) {
     x = Math.max(wa.x + 8, Math.min(x, wa.x + wa.width - W - 8));
     y = Math.max(wa.y + 8, Math.min(y, wa.y + wa.height - H - 8));
     const panel = { x: x, y: y, width: W, height: H };
-    // The window covers the panel and the widget's card, so the morph can start exactly where the widget was.
-    const sx = Math.min(panel.x, card.x), sy = Math.min(panel.y, card.y);
-    const st = { x: sx, y: sy, width: Math.max(panel.x + W, card.x + card.width) - sx, height: Math.max(panel.y + H, card.y + card.height) - sy };
-    const rel = function (r) { return { x: r.x - sx, y: r.y - sy, w: r.width, h: r.height }; };
     // Borderless: the screen floats on its own with rounded corners, and the chin sits just under it.
     const scr = { x: panel.x + Math.round((W - sw) / 2), y: panel.y, width: sw, height: sh };
-    return { stage: st, from: rel(card), to: rel(panel), screen: scr, screenRel: rel(scr), chin: CHIN, radius: SCREEN_RADIUS };
+    // The phone's files, in a strip on the side of the screen that faces the middle of the monitor.
+    let tx = right ? scr.x - TRAY_GAP - TRAY : scr.x + sw + TRAY_GAP;
+    if (tx < wa.x + 8 || tx + TRAY > wa.x + wa.width - 8) tx = right ? scr.x + sw + TRAY_GAP : scr.x - TRAY_GAP - TRAY;
+    const tray = { x: tx, y: scr.y, width: TRAY, height: sh };
+    // The window covers the panel, the tray and the widget's card, so the morph can start exactly where the widget was.
+    const sx = Math.min(panel.x, card.x, tray.x), sy = Math.min(panel.y, card.y);
+    const st = { x: sx, y: sy, width: Math.max(panel.x + W, card.x + card.width, tray.x + TRAY) - sx, height: Math.max(panel.y + H, card.y + card.height) - sy };
+    const rel = function (r) { return { x: r.x - sx, y: r.y - sy, w: r.width, h: r.height }; };
+    return { stage: st, from: rel(card), to: rel(panel), screen: scr, screenRel: rel(scr), tray: rel(tray), chin: CHIN, radius: SCREEN_RADIUS };
   }
 
   // ---------- scrcpy ----------
@@ -305,7 +321,7 @@ function makePhone(o) {
     g.widgetBounds = geo.widgetBounds;
     geo = g;
     stage.setBounds(g.stage);
-    send('phone:show', { from: g.from, to: g.to, screen: g.screenRel, chin: g.chin, radius: g.radius, instant: true });
+    send('phone:show', { from: g.from, to: g.to, screen: g.screenRel, tray: g.tray, chin: g.chin, radius: g.radius, instant: true });
     place();
     void w0;
   }
@@ -327,7 +343,7 @@ function makePhone(o) {
     state = 'opening';
     const go = function () {
       s.setBounds(geo.stage);
-      send('phone:show', { from: geo.from, to: geo.to, screen: geo.screenRel, chin: geo.chin, radius: geo.radius });
+      send('phone:show', { from: geo.from, to: geo.to, screen: geo.screenRel, tray: geo.tray, chin: geo.chin, radius: geo.radius });
       s.show();
       // The panel paints the widget exactly where it was, then the real widget steps aside.
       setTimeout(function () { o.setWidgetVisible(false); }, 60);
@@ -355,6 +371,47 @@ function makePhone(o) {
     setTimeout(function () { if (state === 'closed' && stage && !stage.isDestroyed()) stage.hide(); }, 50);
   }
 
+  // ---------- files ----------
+
+  ipcMain.handle('phone:files', async function () {
+    const r = await files.list();
+    if (r.items) {
+      // fetch the newest pictures in the background so they can be dragged out straight away
+      const ids = files.autoIds(r.items);
+      (async function () {
+        for (const id of ids) {
+          if (state !== 'open' && state !== 'opening') return;
+          const f = await files.fetch(id);
+          if (f.item) send('phone:file', f.item); else break;
+        }
+      })();
+    }
+    return r;
+  });
+  ipcMain.handle('phone:fetch', async function (e, id) {
+    const r = await files.fetch(String(id || ''));
+    if (r.item) send('phone:file', r.item);
+    return r;
+  });
+  ipcMain.handle('phone:openfile', function (e, id) {
+    const p = files.local(String(id || ''));
+    if (!p) return false;
+    o.electron.shell.openPath(p);
+    return true;
+  });
+  ipcMain.handle('phone:push', async function (e, paths) {
+    paths = (Array.isArray(paths) ? paths : []).filter(function (p) { return typeof p === 'string' && p && fs.existsSync(p); }).slice(0, 200);
+    if (!paths.length) return { error: 'Nothing to send.' };
+    return files.push(paths, function (p) { if (e.sender && !e.sender.isDestroyed()) e.sender.send('phone:sending', p); });
+  });
+  // Dragging a file out of the tray: a real file drag, so it can be dropped anywhere on the PC.
+  ipcMain.on('phone:drag', function (e, id) {
+    const p = files.local(String(id || ''));
+    if (!p) return;
+    const icon = files.dragIcon(String(id)) || o.electron.nativeImage.createFromPath(path.join(__dirname, '..', 'res', 'img', 'icon.png')).resize({ width: 64 });
+    try { e.sender.startDrag({ file: p, icon: icon }); } catch (err) { log('phone files: drag: ' + err.message); }
+  });
+
   ipcMain.handle('phone:collapse', function () { collapse(); return true; });
   ipcMain.handle('phone:shrunk', function () { finishCollapse(); return true; });
   ipcMain.handle('phone:retry', function () { if (state === 'open' || state === 'opening') startScrcpy(); return true; });
@@ -376,6 +433,7 @@ function makePhone(o) {
     window: function () { return stage && !stage.isDestroyed() ? stage : null; },
     isOpen: function () { return state !== 'closed'; },
     find: findScrcpy,
+    files: files,
     quit: function () { state = 'closed'; stopScrcpy(); }
   };
 }

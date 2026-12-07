@@ -1,6 +1,6 @@
 {
-  "version": 25,
-  "name": "1.13.4",
+  "version": 26,
+  "name": "1.14",
   "minBootstrap": 1,
-  "notes": "My phone works with the widget turned off: the phone panel opens from the bottom right of your main screen."
+  "notes": "Files between your phone and PC: drag photos and files out of the phone panel's new tray onto your PC, and drop PC files on the panel, the phone screen or the widget to send them to your phone's Downloads."
 }

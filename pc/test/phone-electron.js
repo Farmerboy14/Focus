@@ -16,6 +16,18 @@ const FRAMES = process.argv[process.argv.length - 1].indexOf('frames') >= 0 ? pr
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'focus-phone-'));
 const fake = path.join(tmp, 'scrcpy.exe');
 const argsFile = path.join(tmp, 'args.txt');
+// a fake adb beside it, over a fake phone, so the tray has the phone's newest files
+const sd = path.join(tmp, 'sdcard');
+fs.mkdirSync(path.join(sd, 'DCIM', 'Camera'), { recursive: true });
+fs.mkdirSync(path.join(sd, 'Download'), { recursive: true });
+fs.copyFileSync(path.join(__dirname, '..', 'app', 'res', 'img', 'desk_dawn.jpg'), path.join(sd, 'DCIM', 'Camera', 'PXL_20261207_181500.jpg'));
+fs.writeFileSync(path.join(sd, 'Download', 'invoice.pdf'), 'pdf');
+fs.writeFileSync(path.join(tmp, 'adb'), '#!/bin/bash\nif [ "$1" = "-s" ]; then shift 2; fi\ncase "$1" in\n' +
+  '  devices) echo "List of devices attached"; printf "192.168.1.42:5555\\tdevice\\n" ;;\n' +
+  '  shell) shift; cmd="$*"; cmd="${cmd//\\/sdcard/' + sd.replace(/\//g, '\\/') + '}"; bash -c "$cmd" ;;\n' +
+  '  pull) src="${3/\\/sdcard/' + sd.replace(/\//g, '\\/') + '}"; cp "$src" "$4" ;;\n' +
+  '  push) dst="${3/\\/sdcard/' + sd.replace(/\//g, '\\/') + '}"; cp "$2" "$dst" ;;\nesac\n');
+fs.chmodSync(path.join(tmp, 'adb'), 0o755);
 const failWifi = path.join(tmp, 'failwifi');
 fs.writeFileSync(fake, [
   '#!/bin/sh',
@@ -120,6 +132,16 @@ app.whenReady().then(async function () {
     const sc = await st.webContents.executeJavaScript('(function(){var s=document.getElementById("screen").getBoundingClientRect();return [s.x,s.y,s.width,s.height].map(Math.round).join(",")})()');
     const own2 = calls.filter((c) => c[0] === 'phoneown').pop();
     ok(Number(sc.split(',')[2]) === Number(own2[5]) && Number(sc.split(',')[3]) === Number(own2[6]), 'the drawn screen matches where the mirror sits (' + sc + ' vs ' + own2.slice(3).join(',') + ')');
+    // the tray beside the screen fills with the phone's newest files, and the photo is copied over to drag out
+    let tiles = '';
+    for (let i = 0; i < 30 && !/ready/.test(tiles); i++) {
+      await sleep(250);
+      tiles = await st.webContents.executeJavaScript('Array.from(document.querySelectorAll(".tile")).map(function(t){return t.title.split(" ")[0]+(t.classList.contains("ready")?" ready":"")}).join(", ")');
+    }
+    const trayText = await st.webContents.executeJavaScript('document.getElementById("tray").innerText');
+    ok(/PXL_20261207_181500\.jpg ready/.test(tiles) && /invoice\.pdf/.test(tiles), 'the tray shows the phone\'s newest files, the photo ready to drag out: ' + (tiles || trayText.replace(/\s+/g, ' ')));
+    if (FRAMES) fs.writeFileSync(path.join(FRAMES, 'tray.png'), (await st.webContents.capturePage()).toPNG());
+
     const shot = await st.webContents.capturePage();
     fs.writeFileSync(path.join(tmp, 'open.png'), shot.toPNG());
     if (FRAMES) fs.copyFileSync(path.join(tmp, 'open.png'), path.join(FRAMES, 'open.png'));

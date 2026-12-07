@@ -835,7 +835,7 @@ function init() {
   earthMaps.start();
   flights = makeFlights({ fetch: function (u, o) { return electron.net.fetch(u, o); }, userDir: USER_DIR, log: log, home: { lat: 40.19, lon: -92.58 } });
   phone = makePhone({
-    electron: electron, watcher: watcher, log: log, baseWeb: baseWeb, uiFile: ui, model: model, save: function () { store.save(); },
+    electron: electron, watcher: watcher, log: log, baseWeb: baseWeb, uiFile: ui, model: model, save: function () { store.save(); }, userDir: USER_DIR,
     widget: function () { return widgetWin && !widgetWin.isDestroyed() ? widgetWin : null; },
     widgetSpot: function () {
       const wa = screen.getPrimaryDisplay().workArea;

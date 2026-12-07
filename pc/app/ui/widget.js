@@ -40,7 +40,7 @@
     note.classList.toggle('hidden', !cur.note);
     document.getElementById('left').textContent = S.hm(left);
     const n = st.upcoming[0];
-    document.getElementById('next').textContent = (st.paused ? 'PAUSED · ' : '') + (n ? ('NEXT ' + S.clock(n.start) + ' · ' + n.title).toUpperCase() : ('UNTIL ' + S.clock(cur.end)));
+    if (!(hold && Date.now() < hold)) document.getElementById('next').textContent = (st.paused ? 'PAUSED · ' : '') + (n ? ('NEXT ' + S.clock(n.start) + ' · ' + n.title).toUpperCase() : ('UNTIL ' + S.clock(cur.end)));
   }
 
   api.on('state', function (s) { st = s; render(false); });
@@ -75,4 +75,27 @@
     else api.invoke('widget:open');
   });
   w.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') api.invoke('widget:open'); });
+
+  // Files dropped on the widget go to the phone's Download folder.
+  let hold = 0;
+  function say(t, ms) {
+    const n = document.getElementById('next');
+    hold = Date.now() + (ms || 600000);
+    n.textContent = t;
+    if (ms) setTimeout(function () { if (Date.now() >= hold) { hold = 0; if (st) render(false); } }, ms);
+  }
+  function isFiles(e) { return e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types || [], 'Files') >= 0; }
+  document.addEventListener('dragover', function (e) { if (!isFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; w.classList.add('dropping'); });
+  document.addEventListener('dragleave', function () { w.classList.remove('dropping'); });
+  document.addEventListener('drop', function (e) {
+    e.preventDefault();
+    w.classList.remove('dropping');
+    const paths = api.pathsOf(e.dataTransfer.files);
+    if (!paths.length) return;
+    say('SENDING ' + paths.length + (paths.length === 1 ? ' FILE' : ' FILES') + ' TO YOUR PHONE…');
+    api.invoke('phone:push', paths).then(function (r) {
+      if (!r || r.error) { say(((r && r.error) || 'Couldn\u2019t send that.').toUpperCase(), 8000); return; }
+      say('SENT ' + r.sent.length + ' TO YOUR PHONE\u2019S DOWNLOADS' + (r.failed.length ? ' · ' + r.failed.length + ' FAILED' : ''), 6000);
+    });
+  });
 })();
