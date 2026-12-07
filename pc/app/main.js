@@ -139,7 +139,7 @@ function onPhoneMessage(env) {
     else if (t === 'state') { if (applyRemote(env.sched)) notify('Focus', 'Your week was updated from your phone.'); }
     else if (t === 'clip') {
       const text = String(env.text || '').slice(0, 2000);
-      clipboard.writeText(text);
+      Promise.resolve().then(function () { return clipboard.writeText(text); }).catch(function () { });
       notify('Copied from your phone', text.length > 120 ? text.slice(0, 117) + '…' : text);
     } else if (t === 'open') {
       const url = String(env.url || '');
@@ -454,8 +454,10 @@ function deskKey() {
 
 // ---------- tray ----------
 
-function sendClipboard() {
-  const text = clipboard.readText() || '';
+async function sendClipboard() {
+  // Electron's clipboard answers later (a promise) as of Electron 45
+  let text = '';
+  try { text = String((await clipboard.readText()) || ''); } catch (e) { }
   if (!text.trim()) { notify('Nothing to send', 'Your clipboard is empty.'); return; }
   if (!link.key) { notify('Pair with your phone first', 'Open Focus → Settings.'); showMain('settings'); return; }
   link.send('clip', { text: text.slice(0, 2000) }).then(function (ok) {

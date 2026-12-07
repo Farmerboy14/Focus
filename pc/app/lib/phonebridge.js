@@ -5,7 +5,7 @@
 // New photos, screenshots and downloads on the phone pop up in a small stack in that corner of the screen, ready to
 // drag onto the PC (fresh.html).
 const path = require('path');
-const { makeClipFiles } = require('./clipfiles');
+const { makeClipFiles, windowsClipboard } = require('./clipfiles');
 
 // Windows virtual-key codes to USB HID keyboard usages.
 const VK = {};
@@ -240,43 +240,50 @@ function makePhoneBridge(o) {
   // Text only (it's what the phone's connection carries). Copies a password manager marks as private on the PC
   // stay on the PC. `shared` is the text both sides have, so a copy isn't bounced back to where it came from.
 
-  const clip = o.electron.clipboard;
-  let clipTimer = null, shared = null, phoneSaidAt = 0;
+  const clip = o.electron.clipboard;   // Electron's: text only, and every call answers later (a promise)
+  let clipTimer = null, shared = null, phoneSaidAt = 0, lastSeq = null, polling = false;
+  // What's on the PC's clipboard and when it changed, from the mouse helper (Windows); null if it can't say.
+  function pcInfo() { return o.mouse.clipInfo ? o.mouse.clipInfo() : Promise.resolve(null); }
   // files and pictures (clipfiles.js): sent across as the mouse crosses
-  const clipFiles = clip && o.files && o.userDir ? makeClipFiles({
-    adb: o.files.adb, serial: o.files.serial, clipboard: clip, nativeImage: o.electron.nativeImage, userDir: o.userDir, log: o.log,
+  const clipPC = o.clipPC || (process.platform === 'win32' ? windowsClipboard(pcInfo) : null);
+  const clipFiles = clip && o.files && o.userDir && clipPC ? makeClipFiles({
+    adb: o.files.adb, serial: o.files.serial, pc: clipPC, userDir: o.userDir, log: o.log,
     enabled: function () { return clipOn(); }
   }) : null;
   function clipOn() { return !!clip && settings().phoneClipboard !== false && o.control.state() === 'live'; }
-  function privatePC() {
-    try {
-      if (clip.has('ExcludeClipboardContentFromMonitorProcessing') || clip.has('Clipboard Viewer Ignore')) return true;
-      const b = clip.readBuffer('CanIncludeInClipboardHistory');
-      if (b && b.length >= 4 && b.readUInt32LE(0) === 0) return true;
-    } catch (e) { }
-    return false;
-  }
-  function pcText() { try { return clip.readText(); } catch (e) { return ''; } }
-  function startClip() {
+  async function pcText() { try { return String((await clip.readText()) || ''); } catch (e) { return ''; } }
+  async function startClip() {
     clearInterval(clipTimer);
     if (!clip) return;
-    shared = pcText();            // what's already on the PC when the phone connects stays put
+    // what's already on the PC when the phone connects stays put
+    shared = await pcText();
+    const i = await (clipPC ? clipPC.info() : pcInfo());
+    lastSeq = i ? i.seq : null;
     if (clipFiles) clipFiles.settle();
-    clipTimer = setInterval(function () {
-      if (!clipOn()) return;
-      const t = pcText();
+    clipTimer = setInterval(pollClip, 600);
+  }
+  async function pollClip() {
+    if (polling || !clipOn()) return;
+    polling = true;
+    try {
+      const i = await (clipPC ? clipPC.info() : pcInfo());
+      if (i) {
+        if (i.seq === lastSeq) return;      // nothing new copied
+        lastSeq = i.seq;
+        if (i.private || !i.text) return;   // a password manager's private copy, or not text
+      }
+      const t = await pcText();
       if (!t || t === shared || t.length > 250000) return;
       shared = t;
-      if (privatePC()) return;
       o.control.setClipboard(t);
-    }, 600);
+    } catch (e) { } finally { polling = false; }
   }
   function stopClip() { clearInterval(clipTimer); clipTimer = null; }
   if (o.control.onClipboard) o.control.onClipboard(function (t) {
     phoneSaidAt = Date.now();
     if (!clip || settings().phoneClipboard === false || typeof t !== 'string' || !t || t === shared) return;
     shared = t;
-    try { clip.writeText(t); } catch (e) { }
+    Promise.resolve().then(function () { return clip.writeText(t); }).catch(function () { });
   });
 
   // ---------- new files from the phone, in that corner of the screen ----------

@@ -35,6 +35,14 @@ public static class FocusPhoneMouse {
   [DllImport("user32.dll")] static extern IntPtr CreateCursor(IntPtr inst, int x, int y, int w, int h, byte[] and, byte[] xor);
   [DllImport("user32.dll")] static extern bool SystemParametersInfo(uint a, uint p, IntPtr v, uint f);
   [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr c);
+  [DllImport("user32.dll")] static extern uint GetClipboardSequenceNumber();
+  [DllImport("user32.dll")] static extern bool IsClipboardFormatAvailable(uint f);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern uint RegisterClipboardFormat(string name);
+  [DllImport("user32.dll")] static extern bool OpenClipboard(IntPtr h);
+  [DllImport("user32.dll")] static extern bool CloseClipboard();
+  [DllImport("user32.dll")] static extern IntPtr GetClipboardData(uint f);
+  [DllImport("kernel32.dll")] static extern IntPtr GlobalLock(IntPtr h);
+  [DllImport("kernel32.dll")] static extern bool GlobalUnlock(IntPtr h);
 
   static HookProc keepM, keepK;
   static IntPtr hookM = IntPtr.Zero, hookK = IntPtr.Zero;
@@ -146,6 +154,26 @@ public static class FocusPhoneMouse {
     } catch (Exception) { return CallNextHookEx(hookM, code, w, l); }
   }
 
+  /** What's on the clipboard, without reading it: "clipinfo <change count> <files> <picture> <text> <private>".
+   *  Private: a password manager asked for it to be kept out of clipboard viewers and history. */
+  public static string ClipInfo() {
+    uint seq = GetClipboardSequenceNumber();
+    bool files = IsClipboardFormatAvailable(15);                                      // CF_HDROP
+    bool image = IsClipboardFormatAvailable(8) || IsClipboardFormatAvailable(2) || IsClipboardFormatAvailable(17)
+      || IsClipboardFormatAvailable(RegisterClipboardFormat("PNG"));                  // DIB, bitmap, DIBV5, PNG
+    bool text = IsClipboardFormatAvailable(13);                                       // CF_UNICODETEXT
+    bool priv = IsClipboardFormatAvailable(RegisterClipboardFormat("ExcludeClipboardContentFromMonitorProcessing"))
+      || IsClipboardFormatAvailable(RegisterClipboardFormat("Clipboard Viewer Ignore"));
+    uint hist = RegisterClipboardFormat("CanIncludeInClipboardHistory");
+    if (!priv && IsClipboardFormatAvailable(hist) && OpenClipboard(IntPtr.Zero)) {
+      try {
+        IntPtr h = GetClipboardData(hist);
+        if (h != IntPtr.Zero) { IntPtr q = GlobalLock(h); if (q != IntPtr.Zero) { if (Marshal.ReadInt32(q) == 0) priv = true; GlobalUnlock(h); } }
+      } finally { CloseClipboard(); }
+    }
+    return "clipinfo " + seq + " " + (files ? 1 : 0) + " " + (image ? 1 : 0) + " " + (text ? 1 : 0) + " " + (priv ? 1 : 0);
+  }
+
   /** Moving the pointer (swapped out in tests). */
   public static Action<int, int> MoveTo = null;
   public static void SetSeams(Seam[] list) { seams = list; haveLast = false; }
@@ -250,6 +278,7 @@ public static class FocusPhoneMouse {
           }
           seams = list.ToArray();
         }
+        else if (p[0] == "clipinfo") Say(ClipInfo());
         else if (p[0] == "alive") lastAlive = Now();
         else if (p[0] == "leave") Leave("asked");
       } catch (Exception) { }
@@ -329,6 +358,22 @@ class PhoneMouse extends EventEmitter {
     const l = parts.join(' ');
     this.last.seams = l;
     this.send(l);
+  }
+  /** What's on the PC's clipboard (see ClipInfo), or null if the helper doesn't answer. */
+  clipInfo() {
+    return new Promise((resolve) => {
+      if (!this.child) { resolve(null); return; }
+      const on = (l) => {
+        if (l.indexOf('clipinfo ') !== 0) return;
+        clearTimeout(t);
+        this.removeListener('line', on);
+        const n = l.split(' ').slice(1).map(Number);
+        resolve({ seq: n[0], files: n[1] === 1, image: n[2] === 1, text: n[3] === 1, private: n[4] === 1 });
+      };
+      const t = setTimeout(() => { this.removeListener('line', on); resolve(null); }, 1500);
+      this.on('line', on);
+      this.send('clipinfo');
+    });
   }
   alive() { this.send('alive'); }
   leave() { this.send('leave'); }

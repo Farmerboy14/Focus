@@ -6,7 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { test, run } = require('./harness');
-const { makeClipFiles, phoneName, firstPath, psList } = require('../app/lib/clipfiles');
+const { makeClipFiles, phoneName, psList, psSetImage, psSaveImage, psSetFiles } = require('../app/lib/clipfiles');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'focus-cf-'));
 const phone = path.join(tmp, 'phone');
@@ -39,32 +39,37 @@ esac
 `);
 fs.chmodSync(adb, 0o755);
 
-function fakeImage(bytes) {
-  return { isEmpty: () => !bytes, toBitmap: () => Buffer.from(bytes || ''), toPNG: () => Buffer.from('PNG' + bytes) };
-}
-const pc = { fileNameW: null, image: null, written: null };
-const clipboard = {
-  readBuffer: (f) => (f === 'FileNameW' && pc.fileNameW ? Buffer.from(pc.fileNameW + '\0', 'utf16le') : Buffer.alloc(0)),
-  readImage: () => pc.image || fakeImage(''),
-  writeImage: (img) => { pc.written = img; pc.image = img; pc.fileNameW = null; }
+// The PC's clipboard as the mouse helper and PowerShell see it.
+const pc = { seq: 1, files: [], picture: null, private: false, set: null };
+const winClip = {
+  info: async () => ({ seq: pc.seq, files: pc.files.length > 0, image: !!pc.picture, text: false, private: pc.private }),
+  getFiles: async () => pc.files.slice(),
+  saveImage: async (p) => { if (!pc.picture) return false; fs.writeFileSync(p, pc.picture); return true; },
+  setImage: async (p) => { pc.set = { image: p }; pc.seq++; pc.picture = fs.readFileSync(p); pc.files = []; return true; },
+  setFiles: async (ps) => { pc.set = { files: ps }; pc.seq++; pc.files = ps.slice(); pc.picture = null; return true; }
 };
+const copy = (what) => { pc.seq++; pc.files = what.files || []; pc.picture = what.picture || null; pc.private = !!what.private; };
 const logs = [];
 const cf = makeClipFiles({
-  adb: async () => adb, serial: async () => ({ serial: '192.168.1.174:5555' }), clipboard,
-  nativeImage: { createFromPath: (p) => Object.assign(fakeImage(fs.readFileSync(p, 'utf8')), { from: p }) },
+  adb: async () => adb, serial: async () => ({ serial: '192.168.1.174:5555' }), pc: winClip,
   userDir: tmp, log: (m) => logs.push(m), enabled: () => true
 });
 
-test('names and paths', () => {
-  assert.strictEqual(phoneName('../a/b.png'), '.._a_b.png'.replace(/^\.+/, ''));
+test('names, and the PowerShell that reads and writes Windows\' clipboard', () => {
+  assert.strictEqual(phoneName('../a/b.png'), '_a_b.png');
   assert.strictEqual(phoneName('.hidden'), 'hidden');
-  assert.strictEqual(firstPath(Buffer.from('C:\\x\\a b.pdf\0junk', 'utf16le')), 'C:\\x\\a b.pdf');
   assert.strictEqual(psList(["C:\\it's.txt", 'D:\\b']), "@('C:\\it''s.txt','D:\\b')");
+  assert.match(psSetImage("C:\\x\\cat's.png"), /FromFile\(\$p\).*SetImage.*SetData\('PNG'.*SetDataObject\(\$d, \$true\)/);
+  assert.match(psSetImage('C:\\x\\a.png'), /\$p = 'C:\\x\\a.png'/);
+  assert.match(psSaveImage('C:\\a.png'), /GetDataPresent\('PNG'\).*ContainsImage/);
+  assert.match(psSetFiles(['C:\\a b.pdf']), /^Set-Clipboard -LiteralPath @\('C:\\a b.pdf'\)/);
 });
 
 test('a picture copied on the PC is on the phone\'s clipboard once the mouse crosses, and only once', async () => {
-  cf.settle();
-  pc.image = fakeImage('pixels');
+  await cf.settle();
+  await cf.toPhone();
+  assert.ok(!fs.existsSync(path.join(phone, 'lastset')), 'nothing new copied: nothing sent');
+  copy({ picture: Buffer.from('PNGpixels') });
   await cf.toPhone();
   const sent = fs.readdirSync(path.join(phone, 'in'));
   assert.strictEqual(sent.length, 1);
@@ -79,7 +84,7 @@ test('a picture copied on the PC is on the phone\'s clipboard once the mouse cro
 test('a file copied on the PC goes across with its name', async () => {
   const f = path.join(tmp, 'Quote.pdf');
   fs.writeFileSync(f, '%PDF');
-  pc.image = null; pc.fileNameW = f;
+  copy({ files: [f] });
   await cf.toPhone();
   assert.strictEqual(fs.readFileSync(path.join(phone, 'in', 'Quote.pdf'), 'utf8'), '%PDF');
   assert.match(fs.readFileSync(path.join(phone, 'lastset'), 'utf8'), /--es names 'Quote.pdf'/);
@@ -92,19 +97,26 @@ test('a picture copied on the phone is ready to paste on the PC, and isn\'t sent
   fs.writeFileSync(path.join(phone, 'clip', 'name'), 'cat photo.jpg');
   fs.writeFileSync(path.join(phone, 'clip', 'mime'), 'image/jpeg');
   await cf.fromPhone();
-  assert.ok(pc.written, logs.join('\n'));
-  assert.strictEqual(path.basename(pc.written.from), 'cat photo.jpg');
-  assert.ok(logs.some((l) => /picture from the phone is ready to paste/.test(l)));
+  assert.ok(pc.set && pc.set.image, logs.join('\n'));
+  assert.strictEqual(path.basename(pc.set.image), 'cat photo.jpg');
+  assert.strictEqual(fs.readFileSync(pc.set.image, 'utf8'), 'cat');
+  assert.ok(logs.some((l) => /a picture from the phone ready to paste/.test(l)), logs.join('\n'));
   fs.unlinkSync(path.join(phone, 'lastset'));
   await cf.toPhone();
   assert.ok(!fs.existsSync(path.join(phone, 'lastset')), 'the phone\'s own picture isn\'t sent back to it');
 });
 
+test('a password manager\'s private copy stays on the PC', async () => {
+  copy({ files: [path.join(tmp, 'Quote.pdf')], private: true });
+  await cf.toPhone();
+  assert.ok(!fs.existsSync(path.join(phone, 'lastset')));
+});
+
 test('nothing new on the phone: nothing changes on the PC', async () => {
-  pc.written = null;
+  pc.set = null;
   await new Promise((r) => setTimeout(r, 6100));   // it waits a little between looks
   await cf.fromPhone();
-  assert.strictEqual(pc.written, null);
+  assert.strictEqual(pc.set, null);
 });
 
 run();

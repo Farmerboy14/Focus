@@ -5,6 +5,8 @@
 //   Phone to PC: when the mouse comes back, if the phone's clipboard holds a new file or picture (and not text),
 //   Focus on the phone saves it (ClipActivity) and the PC puts it on its own clipboard: a picture as a picture,
 //   anything else as a file to paste into a folder or an email.
+// The PC's clipboard is Windows' own here (Electron's clipboard only does text): the mouse helper says what's on it
+// and when it changed (phonemouse.js ClipInfo), and PowerShell reads and writes pictures and files.
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -14,6 +16,7 @@ const PKG = 'com.caleb.focus';
 const AUTH = 'content://com.caleb.focus.clip';
 const MAX_BYTES = 100 * 1024 * 1024;
 const MAX_FILES = 10;
+const PASTE_AS_PICTURE = /^image\/(png|jpeg|gif|bmp)$/;
 
 /** Quotes for the phone's shell. */
 function q(s) { return "'" + String(s).replace(/'/g, "'\\''") + "'"; }
@@ -24,21 +27,56 @@ function phoneName(n) {
   if (s.length > 120) { const ext = path.extname(s); s = s.slice(0, 120 - ext.length) + ext; }
   return s;
 }
-/** The first path in Windows' FileNameW clipboard format (UTF-16, ends in a null). */
-function firstPath(buf) {
-  if (!buf || buf.length < 4) return '';
-  const s = buf.toString('utf16le');
-  const i = s.indexOf('\0');
-  return (i < 0 ? s : s.slice(0, i)).trim();
+/** A PowerShell string. */
+function psq(s) { return "'" + String(s).replace(/'/g, "''") + "'"; }
+function psList(paths) { return '@(' + paths.map(psq).join(',') + ')'; }
+
+const PS_GET_FILES = 'Get-Clipboard -Format FileDropList | ForEach-Object { $_.FullName }';
+function psSaveImage(p) {
+  return 'Add-Type -AssemblyName System.Windows.Forms, System.Drawing; $p = ' + psq(p) + '; ' +
+    '$d = [Windows.Forms.Clipboard]::GetDataObject(); ' +
+    'if ($d -and $d.GetDataPresent(\'PNG\')) { $s = $d.GetData(\'PNG\'); $f = [IO.File]::Create($p); $s.CopyTo($f); $f.Close(); \'ok\' } ' +
+    'elseif ([Windows.Forms.Clipboard]::ContainsImage()) { [Windows.Forms.Clipboard]::GetImage().Save($p, [Drawing.Imaging.ImageFormat]::Png); \'ok\' }';
 }
-/** PowerShell: a script run as -EncodedCommand (no quoting trouble with paths), output in UTF-8. */
-function encoded(script) { return Buffer.from('[Console]::OutputEncoding = [Text.Encoding]::UTF8; ' + script, 'utf16le').toString('base64'); }
-function psList(paths) { return '@(' + paths.map(function (p) { return "'" + String(p).replace(/'/g, "''") + "'"; }).join(',') + ')'; }
+function psSetImage(p) {
+  // the picture as a bitmap (pastes anywhere) and, for a PNG, as PNG too (keeps see-through parts)
+  return 'Add-Type -AssemblyName System.Windows.Forms, System.Drawing; $p = ' + psq(p) + '; ' +
+    '$img = [Drawing.Image]::FromFile($p); $d = New-Object Windows.Forms.DataObject; $d.SetImage($img); ' +
+    'if ($p -like \'*.png\') { $d.SetData(\'PNG\', (New-Object IO.MemoryStream(,[IO.File]::ReadAllBytes($p)))) }; ' +
+    '[Windows.Forms.Clipboard]::SetDataObject($d, $true); \'ok\'';
+}
+function psSetFiles(paths) { return 'Set-Clipboard -LiteralPath ' + psList(paths) + '; \'ok\''; }
+
+/** Runs a PowerShell script (as -EncodedCommand, so paths need no escaping on the command line). */
+function powershell(script, ms) {
+  return new Promise(function (resolve) {
+    if (process.platform !== 'win32') { resolve(''); return; }
+    const enc = Buffer.from('[Console]::OutputEncoding = [Text.Encoding]::UTF8; ' + script, 'utf16le').toString('base64');
+    let out = '', c;
+    try { c = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-STA', '-EncodedCommand', enc], { windowsHide: true }); } catch (e) { resolve(''); return; }
+    const t = setTimeout(function () { try { c.kill(); } catch (e) { } }, ms || 20000);
+    c.stdout.on('data', function (d) { out += d; });
+    c.on('error', function () { });
+    c.on('exit', function () { clearTimeout(t); resolve(out); });
+  });
+}
+
+/** The PC's clipboard for files and pictures, on Windows. info(): from the mouse helper. */
+function windowsClipboard(info) {
+  return {
+    info: info,
+    getFiles: function () { return powershell(PS_GET_FILES).then(function (o) { return o.split(/\r?\n/).map(function (l) { return l.trim(); }).filter(Boolean); }); },
+    saveImage: function (p) { return powershell(psSaveImage(p)).then(function (o) { return /ok/.test(o); }); },
+    setImage: function (p) { return powershell(psSetImage(p)).then(function (o) { return /ok/.test(o); }); },
+    setFiles: function (paths) { return powershell(psSetFiles(paths)).then(function (o) { return /ok/.test(o); }); }
+  };
+}
 
 function makeClipFiles(o) {
-  // o: { adb(), serial(), clipboard, nativeImage, userDir, log, enabled() }
+  // o: { adb(), serial(), pc (windowsClipboard(...)), userDir, log, enabled() }
   const cache = path.join(o.userDir, 'clip-files');
-  let lastSig = '';           // what's on the PC clipboard that the phone already has (or that came from it)
+  const pc = o.pc;
+  let lastSeq = null;         // the PC clipboard's change count that the phone already has (or that came from it)
   let busy = false, lastGrab = 0;
 
   function run(args, opts) {
@@ -59,63 +97,30 @@ function makeClipFiles(o) {
       });
     });
   }
-  function ps(script, ms) {
-    return new Promise(function (resolve) {
-      if (process.platform !== 'win32') { resolve(''); return; }
-      let out = '', c;
-      try { c = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-STA', '-EncodedCommand', encoded(script)], { windowsHide: true }); } catch (e) { resolve(''); return; }
-      const t = setTimeout(function () { try { c.kill(); } catch (e) { } }, ms || 15000);
-      c.stdout.on('data', function (d) { out += d; });
-      c.on('error', function () { });
-      c.on('exit', function () { clearTimeout(t); resolve(out); });
-    });
-  }
-
-  /** What's on the PC clipboard, if it's files or a picture: { sig, kind, first | image }. */
-  function onPC() {
-    const cb = o.clipboard;
-    let first = '';
-    try { first = firstPath(cb.readBuffer('FileNameW')); } catch (e) { }
-    if (first) {
-      let m = 0;
-      try { m = fs.statSync(first).mtimeMs; } catch (e) { }
-      return { sig: 'f:' + first + ':' + m, kind: 'files', first: first };
-    }
-    let img = null;
-    try { img = cb.readImage(); } catch (e) { }
-    if (img && !img.isEmpty()) {
-      const bmp = img.toBitmap();
-      return { sig: 'i:' + crypto.createHash('sha1').update(bmp).digest('hex'), kind: 'image', image: img };
-    }
-    return null;
-  }
-
-  async function filesOnPC() {
-    const out = await ps('Get-Clipboard -Format FileDropList | ForEach-Object { $_.FullName }');
-    return out.split(/\r?\n/).map(function (l) { return l.trim(); }).filter(Boolean);
-  }
+  function stamp() { return new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-'); }
 
   /** The mouse went onto the phone: send what was copied on the PC, if it's files or a picture and new. */
   async function toPhone() {
-    if (busy || !o.enabled()) return;
-    const c = onPC();
-    if (!c || c.sig === lastSig) return;
+    if (busy || !o.enabled() || !pc) return;
     busy = true;
     try {
-      lastSig = c.sig;
-      let files = [];
-      if (c.kind === 'image') {
-        fs.mkdirSync(cache, { recursive: true });
-        const f = path.join(cache, 'Copied picture ' + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-') + '.png');
-        fs.writeFileSync(f, c.image.toPNG());
-        files = [f];
+      const info = await pc.info();
+      if (!info || info.seq === lastSeq) return;
+      lastSeq = info.seq;
+      if (info.private || (!info.files && !info.image)) return;
+      let files = [], kind;
+      if (info.files) {
+        kind = 'files';
+        files = (await pc.getFiles()).filter(function (p) { try { return fs.statSync(p).isFile(); } catch (e) { return false; } });
       } else {
-        files = (await filesOnPC()).filter(function (p) { try { return fs.statSync(p).isFile(); } catch (e) { return false; } });
-        if (!files.length && c.first) { try { if (fs.statSync(c.first).isFile()) files = [c.first]; } catch (e) { } }
+        kind = 'picture';
+        fs.mkdirSync(cache, { recursive: true });
+        const f = path.join(cache, 'Copied picture ' + stamp() + '.png');
+        if (await pc.saveImage(f) && fs.existsSync(f)) files = [f];
       }
       files = files.slice(0, MAX_FILES);
+      if (!files.length) { o.log('clipboard: couldn\'t read the ' + kind + ' copied on the PC'); return; }
       const total = files.reduce(function (n, p) { try { return n + fs.statSync(p).size; } catch (e) { return n; } }, 0);
-      if (!files.length) return;
       if (total > MAX_BYTES) { o.log('clipboard: copied files are too big to send to the phone (' + Math.round(total / 1e6) + ' MB)'); return; }
       const s = await o.serial();
       if (s.error) return;
@@ -130,14 +135,15 @@ function makeClipFiles(o) {
       }
       if (!names.length) return;
       await run(['-s', s.serial, 'shell', 'am start -n ' + PKG + '/.ClipActivity --es op set --es names ' + q(names.join('/'))], { ms: 15000 });
-      o.log('clipboard: ' + names.length + ' ' + (c.kind === 'image' ? 'picture' : 'file' + (names.length > 1 ? 's' : '')) + ' on the phone\'s clipboard');
+      o.log('clipboard: ' + (kind === 'picture' ? 'a picture' : names.length + ' file' + (names.length > 1 ? 's' : '')) + ' on the phone\'s clipboard');
+      tidy();
     } catch (e) { o.log('clipboard: ' + e.message); }
     finally { busy = false; }
   }
 
   /** The mouse came back and the phone's clipboard isn't text: bring a new file or picture over to the PC. */
   async function fromPhone() {
-    if (busy || !o.enabled() || Date.now() - lastGrab < 6000) return;
+    if (busy || !o.enabled() || !pc || Date.now() - lastGrab < 6000) return;
     busy = true;
     lastGrab = Date.now();
     try {
@@ -151,7 +157,8 @@ function makeClipFiles(o) {
         const r = await run(['-s', s.serial, 'exec-out', 'content read --uri ' + q(AUTH + '/out/latest.json')], { ms: 8000 });
         try { const j = JSON.parse(r.out.toString('utf8')); if (j.token === token) latest = j; } catch (e) { }
       }
-      if (!latest || latest.status !== 'new' || !Array.isArray(latest.items) || !latest.items.length) return;
+      if (!latest) { o.log('clipboard: Focus on the phone didn\'t answer (is it updated to 1.8?)'); return; }
+      if (latest.status !== 'new' || !Array.isArray(latest.items) || !latest.items.length) return;
       const dir = path.join(cache, 'from-phone-' + Date.now());
       fs.mkdirSync(dir, { recursive: true });
       const got = [];
@@ -164,21 +171,12 @@ function makeClipFiles(o) {
         got.push({ path: f, mime: String(it.mime || '') });
       }
       if (!got.length) return;
-      if (got.length === 1 && /^image\/(png|jpeg)$/.test(got[0].mime) && o.nativeImage) {
-        const img = o.nativeImage.createFromPath(got[0].path);
-        if (!img.isEmpty()) {
-          o.clipboard.writeImage(img);
-          const now = onPC();
-          lastSig = now ? now.sig : lastSig;
-          o.log('clipboard: a picture from the phone is ready to paste');
-          tidy();
-          return;
-        }
-      }
-      await ps('Set-Clipboard -LiteralPath ' + psList(got.map(function (g) { return g.path; })));
-      const now = onPC();
-      lastSig = now ? now.sig : lastSig;
-      o.log('clipboard: ' + got.length + ' file' + (got.length > 1 ? 's' : '') + ' from the phone ready to paste');
+      let ok = false, what;
+      if (got.length === 1 && PASTE_AS_PICTURE.test(got[0].mime)) { ok = await pc.setImage(got[0].path); what = 'a picture'; }
+      if (!ok) { ok = await pc.setFiles(got.map(function (g) { return g.path; })); what = got.length + ' file' + (got.length > 1 ? 's' : ''); }
+      const info = await pc.info();
+      if (info) lastSeq = info.seq;           // so it isn't sent straight back
+      o.log(ok ? 'clipboard: ' + what + ' from the phone ready to paste' : 'clipboard: couldn\'t put what was copied on the phone on the PC\'s clipboard');
       tidy();
     } catch (e) { o.log('clipboard: ' + e.message); }
     finally { busy = false; }
@@ -198,8 +196,8 @@ function makeClipFiles(o) {
     toPhone: toPhone,
     fromPhone: fromPhone,
     /** What's on the PC clipboard now counts as already shared (on connecting, so old copies aren't sent). */
-    settle: function () { const c = onPC(); lastSig = c ? c.sig : ''; }
+    settle: async function () { const i = pc ? await pc.info() : null; lastSeq = i ? i.seq : null; }
   };
 }
 
-module.exports = { makeClipFiles, phoneName, firstPath, encoded, psList };
+module.exports = { makeClipFiles, windowsClipboard, powershell, phoneName, psList, psSaveImage, psSetImage, psSetFiles, PS_GET_FILES };

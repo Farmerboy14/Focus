@@ -1,6 +1,6 @@
 {
-  "version": 36,
-  "name": "1.19",
+  "version": 37,
+  "name": "1.19.1",
   "minBootstrap": 1,
-  "notes": "Copy a picture or file on your PC, move the mouse onto your phone, and paste it there; copy one on your phone and it's ready to paste on the PC when the mouse comes back. Needs Focus 1.8 on the phone."
+  "notes": "Fixes copying pictures and files between the phone and the PC (and text from the PC to the phone, and Ctrl+Alt+P): Focus now uses Windows' own clipboard for them."
 }
