@@ -837,6 +837,10 @@ function init() {
   phone = makePhone({
     electron: electron, watcher: watcher, log: log, baseWeb: baseWeb, uiFile: ui, model: model, save: function () { store.save(); },
     widget: function () { return widgetWin && !widgetWin.isDestroyed() ? widgetWin : null; },
+    widgetSpot: function () {
+      const wa = screen.getPrimaryDisplay().workArea;
+      return { x: wa.x + wa.width - 320, y: wa.y + wa.height - 130, width: 300, height: 110 };
+    },
     setWidgetVisible: function (v) {
       if (!widgetWin || widgetWin.isDestroyed()) return;
       if (v) { if (model.settings.showWidget) widgetWin.showInactive(); } else widgetWin.hide();

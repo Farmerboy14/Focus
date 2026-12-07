@@ -64,8 +64,10 @@ app.whenReady().then(async function () {
     electron: electron, watcher: watcher, log: function (m) { console.log('       log: ' + m); },
     baseWeb: function () { return { preload: path.join(APP, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }; },
     uiFile: function (n) { return path.join(APP, 'ui', n); }, model: model, save: function () { },
-    widget: function () { return widget; }, setWidgetVisible: function (v) { widgetShown = v; if (v) widget.showInactive(); else widget.hide(); }
+    widget: function () { return widgetOff ? null : widget; }, setWidgetVisible: function (v) { if (widgetOff) return; widgetShown = v; if (v) widget.showInactive(); else widget.hide(); },
+    widgetSpot: function () { return { x: wa.x + wa.width - 320, y: wa.y + wa.height - 130, width: 300, height: 110 }; }
   });
+  let widgetOff = false;
 
   try {
     // 1) scrcpy not found
@@ -165,6 +167,17 @@ app.whenReady().then(async function () {
     ok(phone.isOpen() && calls.filter((c) => c[0] === 'phoneown').length > 0, 'and the mirror still comes up');
     await phone.collapse();
     await sleep(700);
+    // 6) the widget turned off in Settings: My phone still opens the panel, from where the widget would be
+    widget.hide(); widgetOff = true;
+    phone.open();
+    await sleep(1500);
+    {
+      const st = phone.window(), b = st.getBounds();
+      ok(phone.isOpen() && st.isVisible() && b.height > 500, 'with the widget turned off, My phone still opens the panel (' + b.width + 'x' + b.height + ')');
+      await phone.collapse();
+      await sleep(1200);
+      ok(!widget.isVisible(), 'and closing it leaves the widget off');
+    }
     phone.quit();
   } catch (e) { console.log(e && e.stack); fails.push(String(e)); }
   console.log('\n' + (fails.length ? fails.length + ' FAILED' : 'all phone checks passed') + '   (' + tmp + ')');

@@ -1,6 +1,6 @@
 {
-  "version": 24,
-  "name": "1.13.3",
+  "version": 25,
+  "name": "1.13.4",
   "minBootstrap": 1,
-  "notes": "Fixes the strip of wallpaper along the edge of your second screen."
+  "notes": "My phone works with the widget turned off: the phone panel opens from the bottom right of your main screen."
 }

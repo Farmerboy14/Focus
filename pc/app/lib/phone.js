@@ -316,10 +316,12 @@ function makePhone(o) {
     if (state === 'opening' || state === 'open') return;
     if (Date.now() - lastOpen < 400) return;
     lastOpen = Date.now();
+    // The panel grows out of the widget. With the widget turned off, it grows from where the widget would sit
+    // (bottom right of the main screen) instead of doing nothing.
     const w = o.widget();
-    if (!w || w.isDestroyed()) return;
+    const wb = w && !w.isDestroyed() && w.isVisible() ? w.getBounds() : (o.widgetSpot ? o.widgetSpot() : null);
+    if (!wb) { log('phone: nowhere to open the panel from'); return; }
     const s = ensureStage();
-    const wb = w.getBounds();
     geo = geometry(wb);
     geo.widgetBounds = wb;
     state = 'opening';
