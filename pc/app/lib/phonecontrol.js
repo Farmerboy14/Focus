@@ -203,8 +203,8 @@ function makePhoneControl(o) {
   }
   function flush() {
     flushTimer = null;
-    const p = pending; pending = null;
-    if (p) sendMouse(p.dx, p.dy, p.wheel, p.pan);
+    const q = pending || []; pending = null;
+    q.forEach(function (m) { sendMouse(m[0], m[1], m[2], m[3]); });
   }
   const api = {
     start: start,
@@ -219,8 +219,8 @@ function makePhoneControl(o) {
         mouseOn = true; readyAt = Date.now() + PLUG_MS;
       }
       if (Date.now() < readyAt || pending) {
-        pending = pending || { dx: 0, dy: 0, wheel: 0, pan: 0 };
-        pending.dx += dx || 0; pending.dy += dy || 0; pending.wheel += wheel || 0; pending.pan += pan || 0;
+        // kept as separate moves: a jump to a corner and then a measured move from it mustn't be added together
+        (pending = pending || []).push([dx || 0, dy || 0, wheel || 0, pan || 0]);
         if (!flushTimer) flushTimer = setTimeout(flush, Math.max(0, readyAt - Date.now()));
         return;
       }

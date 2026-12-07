@@ -20,6 +20,8 @@ const { makePhone } = require('./lib/phone');
 const { makePhoneControl } = require('./lib/phonecontrol');
 const { PhoneMouse } = require('./lib/phonemouse');
 const { makePhoneBridge } = require('./lib/phonebridge');
+const { makeArrange } = require('./lib/arrange');
+const { makeCalibrate } = require('./lib/calibrate');
 const { DeskInput } = require('./lib/deskinput');
 const { makeClouds } = require('./lib/clouds');
 const { makeFlights } = require('./lib/flights');
@@ -47,7 +49,7 @@ function ui(name) { return path.join(APP_DIR, 'ui', name); }
 const PRELOAD = path.join(APP_DIR, 'preload.js');
 
 let store, model, link, watcher, server, updater, tray, desktop, phone, clouds, flights, earthMaps;
-let mainWin = null, widgetWin = null, notnowWin = null, phoneBridge = null;
+let mainWin = null, widgetWin = null, notnowWin = null, phoneBridge = null, calib = null;
 let quitting = false;
 let lastFg = null;
 let notnowShowing = null;     // { exe, hwnd, at }
@@ -753,6 +755,13 @@ function setupIpc() {
   handle('flights:get', function (known) { return flights && model.settings.desktop ? flights.get(known) : {}; });
   handle('flights:detail', function (a) { return flights ? flights.detail(a && a.hex, a && a.callsign, !!(a && a.liveOnly)) : { error: 'off' }; });
   handle('phonebeside:state', function () { return phoneBridge ? phoneBridge.state() : null; });
+  handle('calib:start', function () {
+    if (!calib) return { error: 'Not ready yet.' };
+    const r = calib.start();
+    if (r.ok && mainWin && !mainWin.isDestroyed()) mainWin.hide();
+    return r;
+  });
+  handle('calib:forget', function () { if (calib) calib.forget(); broadcast(); return true; });
   handle('desk:action', function (a) {
     a = a || {};
     if (a.what === 'phone') { if (phone) phone.open(); }
@@ -868,6 +877,15 @@ function init() {
     settings: function () { return model.settings; }, baseWeb: baseWeb, uiFile: ui
   });
   phoneBridge.start();
+  // "Line up your screens" (Settings): monitors in Windows' arrangement, and where the phone's pointer lands.
+  calib = makeCalibrate({
+    electron: electron, bridge: phoneBridge, arrange: makeArrange(USER_DIR, log), log: log,
+    settings: function () { return model.settings; }, save: function () { store.save(); }, baseWeb: baseWeb, uiFile: ui,
+    onDone: function (msg) {
+      if (mainWin && !mainWin.isDestroyed()) { mainWin.webContents.send('calib:done', msg); mainWin.show(); }
+      broadcast();
+    }
+  });
   ['display-added', 'display-removed', 'display-metrics-changed'].forEach(function (ev) {
     screen.on(ev, safe(function () { desktop.displaysChanged(); }));
   });

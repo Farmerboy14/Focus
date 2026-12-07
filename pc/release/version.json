@@ -1,6 +1,6 @@
 {
-  "version": 29,
-  "name": "1.15.2",
+  "version": 30,
+  "name": "1.16",
   "minBootstrap": 1,
-  "notes": "Coming back from the phone tucks the phone's pointer away into its far bottom corner (out of sight), and brings it back into view when you cross over again."
+  "notes": "Line up your screens (Settings): nudge a line across your monitors so the mouse crosses between them in a straight line, and mark where your phone sits so the pointer lands on it level with where it left the PC."
 }

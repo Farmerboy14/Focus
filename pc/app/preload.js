@@ -6,9 +6,9 @@ const CALLS = [
   'state:get', 'sched:set', 'sched:plan', 'pc:set', 'steps:set', 'settings:set', 'pair:new', 'clip:send',
   'bible:text', 'bible:phone', 'journal:unlock', 'journal:save', 'pause:start', 'pause:end', 'update:check',
   'update:restart', 'procs:refresh', 'log:open', 'win:minimize', 'win:close', 'win:fullscreen', 'widget:move',
-  'widget:open', 'notnow:pass', 'notnow:close', 'notnow:back', 'desk:drawn', 'phone:collapse', 'phone:shrunk', 'phone:retry', 'phone:choose', 'phone:files', 'phone:fetch', 'phone:openfile', 'phone:push', 'fresh:dismiss', 'phonebeside:state', 'desk:image', 'desk:cloudinfo', 'theme:pick', 'theme:save', 'theme:photo', 'flights:get', 'flights:detail', 'desk:action'
+  'widget:open', 'notnow:pass', 'notnow:close', 'notnow:back', 'desk:drawn', 'phone:collapse', 'phone:shrunk', 'phone:retry', 'phone:choose', 'phone:files', 'phone:fetch', 'phone:openfile', 'phone:push', 'fresh:dismiss', 'phonebeside:state', 'desk:image', 'desk:cloudinfo', 'theme:pick', 'theme:save', 'theme:photo', 'flights:get', 'flights:detail', 'desk:action', 'calib:start', 'calib:act', 'calib:forget'
 ];
-const EVENTS = ['state', 'nav', 'notnow:show', 'fullscreen', 'phone:show', 'phone:shrink', 'phone:status', 'phone:file', 'phone:sending', 'fresh:items', 'desk:pause', 'desk:clouds', 'desk:maps'];
+const EVENTS = ['state', 'nav', 'notnow:show', 'fullscreen', 'phone:show', 'phone:shrink', 'phone:status', 'phone:file', 'phone:sending', 'fresh:items', 'desk:pause', 'desk:clouds', 'desk:maps', 'calib:view', 'calib:done'];
 
 contextBridge.exposeInMainWorld('focusApp', {
   invoke: function (name, arg) {

@@ -849,6 +849,7 @@
   $('tStart').addEventListener('click', function () { call('settings:set', { startWithWindows: !st.settings.startWithWindows }).then(function (s) { apply(s); }); });
   $('tWifi').addEventListener('click', function () { call('settings:set', { phoneWifi: st.settings.phoneWifi === false }).then(function (s) { apply(s); }); });
   // The phone beside the screen: the mouse carries over to it past that edge.
+  let calibNote = '';      // what the last "Line up your screens" said, shown until it's run again
   function renderBeside() {
     const on = st.settings.phoneBeside !== false;
     $('tBeside').classList.toggle('on', on);
@@ -857,13 +858,24 @@
     const side = st.settings.phoneSide || 'right', spot = st.settings.phoneSpot || 'bottom';
     $('phoneSide').querySelectorAll('button').forEach(function (b) { b.classList.toggle('on', b.dataset.v === side); });
     $('phoneSpot').querySelectorAll('button').forEach(function (b) { b.classList.toggle('on', b.dataset.v === spot); });
+    const lined = !!(st.settings.phoneCal && st.settings.phoneCal.side === side);
+    $('spotRow').classList.toggle('hidden', !on || lined);
+    $('calibForget').classList.toggle('hidden', !st.settings.phoneCal);
+    if (!calibNote) $('calibMsg').textContent = lined ? 'Your phone is lined up: the mouse crosses only where it sits, straight across.' : 'So the mouse crosses between your monitors, and onto your phone, in a straight line.';
     if (!on) { $('besideMsg').textContent = 'Off'; return; }
     call('phonebeside:state').then(function (b) {
-      const where = (spot === 'side' ? 'anywhere on the ' : spot + ' of the ') + side + ' edge';
+      const where = lined ? side + ' edge, level with your phone' : (spot === 'side' ? 'anywhere on the ' : spot + ' of the ') + side + ' edge';
       $('besideMsg').textContent = !b ? '' : b.phone === 'live' ? 'Ready: push the mouse off the ' + where + '. Back the same way.' :
         b.phone === 'starting' ? 'Connecting to your phone…' : 'Waiting for your phone (it connects over Wi-Fi once set up with the cable).';
     });
   }
+  // "Line up your screens": runs over the screens themselves (lib/calibrate.js); this window steps aside meanwhile.
+  $('calibGo').addEventListener('click', function () {
+    calibNote = '';
+    call('calib:start').then(function (r) { if (r && r.error) { calibNote = r.error; $('calibMsg').textContent = r.error; } });
+  });
+  $('calibForget').addEventListener('click', function () { calibNote = ''; call('calib:forget').then(function () { return call('state:get'); }).then(function (s) { apply(s); }); });
+  api.on('calib:done', function (msg) { calibNote = msg || ''; if (msg) $('calibMsg').textContent = msg; call('state:get').then(function (s) { apply(s); }); });
   $('tBeside').addEventListener('click', function () { call('settings:set', { phoneBeside: st.settings.phoneBeside === false }).then(function (s) { apply(s); }); });
   $('phoneSide').addEventListener('click', function (e) { const b = e.target.closest('button'); if (b) call('settings:set', { phoneSide: b.dataset.v }).then(function (s) { apply(s); }); });
   $('phoneSpot').addEventListener('click', function (e) { const b = e.target.closest('button'); if (b) call('settings:set', { phoneSpot: b.dataset.v }).then(function (s) { apply(s); }); });

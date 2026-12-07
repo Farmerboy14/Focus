@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'">
+<title>Line up your screens</title>
+<link rel="stylesheet" href="base.css">
+<style>
+  /* "Line up your screens": a see-through layer over each screen with a line to line things up against. */
+  html, body { background: transparent; overflow: hidden; height: 100%; }
+  body { background: rgba(6, 8, 12, .42); cursor: crosshair; user-select: none; }
+  .line { position: absolute; left: 0; right: 0; height: 0; border-top: 2px solid rgb(var(--ice-rgb)); box-shadow: 0 0 12px rgba(var(--ice-rgb), .9), 0 0 2px #fff;
+    pointer-events: none; transition: top .05s linear; }
+  .line.hidden { display: none; }
+  .mark { position: absolute; left: 0; right: 0; height: 0; border-top: 1px dashed rgba(255, 255, 255, .55); pointer-events: none; }
+  .tag { position: absolute; transform: translateY(-50%); padding: 5px 10px; border-radius: 999px; background: rgb(var(--ice-rgb)); color: #0b0d12;
+    font-family: var(--mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; pointer-events: none; }
+  .tag.right { right: 14px; } .tag.left { left: 14px; }
+  .card { position: absolute; left: 50%; top: 12%; transform: translateX(-50%); width: min(520px, 86vw); padding: 22px 24px 18px; border-radius: 18px;
+    background: rgba(20, 22, 27, .95); border: 1px solid rgba(255, 255, 255, .12); box-shadow: 0 20px 60px rgba(0, 0, 0, .45); cursor: default; }
+  .card.low { top: auto; bottom: 10%; }
+  .card .step { font-family: var(--mono); font-size: 11px; letter-spacing: .12em; color: var(--muted); text-transform: uppercase; }
+  .card h1 { font-size: 22px; font-weight: 500; margin: 6px 0 10px; color: var(--ink); }
+  .card p { font-size: 14px; line-height: 1.55; color: var(--ink); opacity: .88; margin: 0; }
+  .card .err { color: #ffb4a8; margin-top: 10px; }
+  .card .hint { margin-top: 14px; font-family: var(--mono); font-size: 11px; letter-spacing: .08em; color: var(--muted); text-transform: uppercase; }
+  .card.hidden, .err.hidden { display: none; }
+</style>
+</head>
+<body>
+<div id="marks"></div>
+<div class="line hidden" id="line"><span class="tag right" id="tag"></span></div>
+<div class="card hidden" id="card">
+  <div class="step" id="step"></div>
+  <h1 id="title"></h1>
+  <p id="text"></p>
+  <p class="err hidden" id="err"></p>
+  <div class="hint" id="hint"></div>
+</div>
+<script src="palette.js"></script>
+<script src="calib.js"></script>
+</body>
+</html>

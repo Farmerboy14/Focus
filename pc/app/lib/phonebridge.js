@@ -47,21 +47,33 @@ function makeKeyboard() {
 }
 
 /** The strip of the screen's edge beside the phone, in real pixels. */
-function zoneFor(displays, side, spot, toPhysical) {
+function zoneFor(displays, side, spot, toPhysical, cal) {
   if (!displays.length) return null;
   const d = displays.slice().sort(function (a, b) {
     return side === 'left' ? a.bounds.x - b.bounds.x : (b.bounds.x + b.bounds.width) - (a.bounds.x + a.bounds.width);
   })[0];
   const p = toPhysical(d.bounds);
   const band = { top: [0, 0.55], middle: [0.25, 0.75], bottom: [0.45, 1], side: [0, 1] }[spot] || [0.45, 1];
+  const c = calFits(cal, side, p) ? cal : null;
   return {
     side: side === 'left' ? 'left' : 'right',
     edgeX: side === 'left' ? p.x : p.x + p.width - 1,
-    y1: Math.round(p.y + p.height * band[0]), y2: Math.round(p.y + p.height * band[1]) - 1,
+    // lined up: exactly where the phone's screen is; otherwise the part of the edge picked in Settings
+    y1: c ? Math.round(p.y + c.top) : Math.round(p.y + p.height * band[0]),
+    y2: c ? Math.round(p.y + c.bottom) : Math.round(p.y + p.height * band[1]) - 1,
     cx: Math.round(p.x + p.width / 2), cy: Math.round(p.y + p.height / 2),
-    display: d
+    display: d, phys: p, cal: c
   };
 }
+
+/** Whether a saved calibration still belongs to this screen and side (a different screen there needs a new one). */
+function calFits(cal, side, p) {
+  return !!(cal && cal.side === (side === 'left' ? 'left' : 'right') && cal.disp && cal.disp.width === p.width && cal.disp.height === p.height &&
+    Number.isFinite(cal.a) && cal.a > 0 && Number.isFinite(cal.b) && cal.bottom > cal.top);
+}
+
+/** How far down from the phone's top edge to move its pointer (in mouse counts, from a corner) for a height on the PC. */
+function countsAt(cal, yRel) { return Math.max(0, Math.min(30000, Math.round(cal.a * yRel + cal.b))); }
 
 function makePhoneBridge(o) {
   // o: { electron, control, mouse (PhoneMouse), files (phonefiles), log, settings(), baseWeb(), uiFile() }
@@ -75,7 +87,7 @@ function makePhoneBridge(o) {
   function physical(r) { try { return screen.dipToScreenRect ? screen.dipToScreenRect(null, r) : r; } catch (e) { return r; } }
 
   function placeZone() {
-    zone = zoneFor(screen.getAllDisplays(), settings().phoneSide || 'right', settings().phoneSpot || 'bottom', physical);
+    zone = zoneFor(screen.getAllDisplays(), settings().phoneSide || 'right', settings().phoneSpot || 'bottom', physical, settings().phoneCal);
     if (zone) o.mouse.zone({ side: zone.side, edgeX: zone.edgeX, y1: zone.y1, y2: zone.y2, cx: zone.cx, cy: zone.cy, phoneW: 1280 });
   }
 
@@ -89,8 +101,14 @@ function makePhoneBridge(o) {
         kb.reset();
         o.control.wake();
         // start at the phone's near edge, so the pointer seems to carry straight on from the PC
-        // (and up out of the corner it was tucked into when it last left)
-        o.control.mouse(zone && zone.side === 'left' ? 4000 : -4000, -400, 0);
+        if (zone && zone.cal) {
+          // lined up: from the phone's top corner, down to the height level with where the mouse left the PC
+          const f = Math.max(0, Math.min(1, Number(p[1]) || 0));
+          place(countsAt(zone.cal, (zone.y1 - zone.phys.y) + f * (zone.y2 - zone.y1)));
+        } else {
+          // (and up out of the corner it was tucked into when it last left)
+          o.control.mouse(zone && zone.side === 'left' ? 4000 : -4000, -400, 0);
+        }
         clearInterval(aliveTimer);
         aliveTimer = setInterval(function () { if (o.control.state() === 'live') o.mouse.alive(); else o.mouse.leave(); }, 700);
         o.mouse.alive();
@@ -128,7 +146,7 @@ function makePhoneBridge(o) {
         o.control.release();
         // The phone keeps showing its pointer even with the mouse gone, so it's tucked into the far bottom corner,
         // where only the arrow's tip fits and the screen's rounded corner hides that.
-        o.control.mouse(zone && zone.side === 'left' ? -4000 : 4000, 8000, 0);
+        park();
         if (p[1] && p[1] !== 'edge') o.log('phone mouse: back on the PC (' + p[1] + ')');
         showFresh();
         break;
@@ -136,7 +154,7 @@ function makePhoneBridge(o) {
   });
 
   o.control.onState(function (s, why) {
-    o.mouse.arm(s === 'live');
+    o.mouse.arm(s === 'live' && !calibrating);
     if (s === 'live') startFresh();
     if (s === 'off') {
       stopFresh();
@@ -144,6 +162,16 @@ function makePhoneBridge(o) {
     }
   });
 
+  /** The phone's pointer at its near edge, this many counts down from its top corner. */
+  function place(counts) {
+    const near = zone && zone.side === 'left' ? 4000 : -4000;
+    o.control.mouse(near, -8000, 0);
+    if (counts > 0) o.control.mouse(0, counts, 0);
+  }
+  /** The phone's pointer out of sight in its far bottom corner. */
+  function park() { o.control.mouse(zone && zone.side === 'left' ? -4000 : 4000, 8000, 0); }
+
+  let calibrating = false;
   function connect() { if (on) o.control.start(); }
 
   function start() {
@@ -157,6 +185,7 @@ function makePhoneBridge(o) {
     if (!on) return;
     on = false;
     clearTimeout(retry);
+    clearInterval(aliveTimer); aliveTimer = null; onPhone = false;
     o.mouse.arm(false);
     o.mouse.stop();
     o.control.stop();
@@ -246,8 +275,20 @@ function makePhoneBridge(o) {
     stop: stop,
     /** Settings changed: on/off, side, spot. */
     refresh: function () { if (wanted()) { start(); placeZone(); } else stop(); },
-    state: function () { return { on: on, phone: o.control.state(), onPhone: onPhone }; }
+    state: function () { return { on: on, phone: o.control.state(), onPhone: onPhone, lined: !!(zone && zone.cal) }; },
+    /** For "Line up your screens": the screen beside the phone, and moving the phone's pointer while the PC's
+     *  mouse stays on the PC. */
+    zone: function () { placeZone(); return zone; },
+    live: function () { return on && o.control.state() === 'live'; },
+    calibrating: function (yes) {
+      calibrating = !!yes;
+      if (yes && onPhone) o.mouse.leave();
+      o.mouse.arm(!yes && on && o.control.state() === 'live');
+      if (yes) o.control.wake();
+    },
+    place: place,
+    park: park
   };
 }
 
-module.exports = { makePhoneBridge, makeKeyboard, zoneFor, VK, MOD };
+module.exports = { makePhoneBridge, makeKeyboard, zoneFor, calFits, countsAt, VK, MOD };

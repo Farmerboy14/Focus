@@ -1,0 +1,103 @@
+'use strict';
+// "Line up your screens" in a real window: real mouse and key events go through calib.html, and the phone's
+// calibration comes out the other end. (One virtual screen here, so only the phone steps run; the monitor
+// arithmetic is in calibrate.test.js.)
+//   xvfb-run -a -s "-screen 0 1920x1080x24" electron --no-sandbox --disable-gpu test/calib-electron.js [shotsDir]
+const path = require('path');
+const fs = require('fs');
+const assert = require('assert');
+const electron = require('electron');
+const { app, BrowserWindow, screen } = electron;
+const { makeCalibrate } = require('../app/lib/calibrate');
+
+const APP = path.join(__dirname, '..', 'app');
+const shots = process.argv[process.argv.length - 1].endsWith('.js') ? null : process.argv[process.argv.length - 1];
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+function ok(m) { console.log('  ok   ' + m); }
+
+app.on('window-all-closed', () => {});   // Focus itself stays running with no windows open
+app.whenReady().then(async () => {
+  try {
+    const calls = [], places = [];
+    const settings = {};
+    let done = null;
+    const bridge = {
+      live: () => true,
+      zone: () => { const d = screen.getPrimaryDisplay(); return { display: d, side: 'right', phys: d.bounds }; },
+      calibrating: (y) => calls.push('calibrating ' + y), place: (c) => places.push(c), park: () => calls.push('park'), refresh: () => calls.push('refresh')
+    };
+    const K = makeCalibrate({
+      electron, bridge, arrange: { list: async () => [], move: async () => true }, settings: () => settings, save: () => calls.push('save'), log: () => {},
+      baseWeb: () => ({ preload: path.join(APP, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }),
+      uiFile: (f) => path.join(APP, 'ui', f), onDone: (m) => { done = m; }
+    });
+    const r = K.start();
+    assert.ok(r.ok, JSON.stringify(r));
+    await wait(1500);
+    const wins = BrowserWindow.getAllWindows();
+    assert.strictEqual(wins.length, 1, 'one layer, over the screen beside the phone');
+    const w = wins[0];
+    const wb = w.getBounds(), sb = screen.getPrimaryDisplay().bounds;
+    assert.ok(['x', 'y', 'width', 'height'].every((k) => Math.abs(wb[k] - sb[k]) <= 1), 'covering the whole screen: ' + JSON.stringify(wb));
+    ok('the layer covers the screen: ' + JSON.stringify(w.getBounds()));
+    const wc = w.webContents;
+    const shot = async (name) => { if (shots) { fs.mkdirSync(shots, { recursive: true }); fs.writeFileSync(path.join(shots, name), (await wc.capturePage()).toPNG()); } };
+    const move = (y) => wc.sendInputEvent({ type: 'mouseMove', x: 120, y });
+    const click = async (y) => { move(y); wc.sendInputEvent({ type: 'mouseDown', x: 120, y, button: 'left', clickCount: 1 }); wc.sendInputEvent({ type: 'mouseUp', x: 120, y, button: 'left', clickCount: 1 }); await wait(250); };
+    const key = async (k, mods) => { wc.sendInputEvent({ type: 'keyDown', keyCode: k, modifiers: mods || [] }); wc.sendInputEvent({ type: 'keyUp', keyCode: k, modifiers: mods || [] }); await wait(120); };
+    const lineTop = () => wc.executeJavaScript('document.getElementById("line").style.top');
+    const title = () => wc.executeJavaScript('document.getElementById("title").textContent');
+
+    assert.strictEqual(await title(), 'Where your phone starts');
+    move(310); await wait(200);
+    assert.strictEqual(await lineTop(), '310px', 'the line follows the mouse');
+    await key('Down');
+    assert.strictEqual(await lineTop(), '311px', 'and the arrow keys nudge it');
+    await shot('calib-top.png');
+    await click(300);
+    ok('marked the top of the phone');
+    assert.strictEqual(await title(), 'Where your phone ends');
+    await click(320);
+    assert.match(await wc.executeJavaScript('document.getElementById("err").textContent'), /above \(or too close to\)/, 'a bottom right under the top is refused');
+    await click(900);
+    ok('marked the bottom; a bottom above the top was refused');
+
+    assert.strictEqual(await title(), 'Line up the pointer');
+    assert.strictEqual(await lineTop(), '450px', 'a quarter of the way down the phone');
+    assert.strictEqual(places[places.length - 1], 225, 'the phone\'s pointer put at a first guess');
+    await key('Down'); await key('Down');
+    assert.strictEqual(places[places.length - 1], 233, '↓ moves it down');
+    await shot('calib-pointer.png');
+    await key('Enter');
+    assert.strictEqual(await title(), 'Once more, lower down');
+    assert.strictEqual(await lineTop(), '750px');
+    assert.strictEqual(places[places.length - 1], 699, 'the second guess follows from the first');
+    await key('Up', ['shift']);
+    assert.strictEqual(places[places.length - 1], 698, 'shift moves it finer');
+    await key('Enter');
+    await wait(300);
+
+    assert.strictEqual(done, 'Lined up.');
+    const c = settings.phoneCal;
+    assert.deepStrictEqual([c.side, c.top, c.bottom, c.disp.width], ['right', 300, 900, screen.getPrimaryDisplay().bounds.width]);
+    assert.strictEqual(c.a, 1.55); assert.strictEqual(c.b, -464.5);
+    ok('saved: ' + JSON.stringify(c));
+    assert.ok(calls.indexOf('calibrating true') === 0 && calls.indexOf('calibrating false') > 0 && calls.indexOf('park') > 0, calls.join(','));
+    assert.strictEqual(BrowserWindow.getAllWindows().filter((x) => !x.isDestroyed()).length, 0, 'the layer is gone');
+    ok('the mouse crossing was paused meanwhile, and the phone\'s pointer tucked away after');
+
+    // Esc stops part way
+    K.start(); await wait(1500);
+    const w2 = BrowserWindow.getAllWindows()[0];
+    w2.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
+    await wait(300);
+    assert.strictEqual(done, 'Stopped.');
+    assert.strictEqual(settings.phoneCal, c, 'the earlier calibration is kept');
+    ok('Esc stops, keeping what was there');
+    console.log('\nall calibration checks passed');
+    app.exit(0);
+  } catch (e) {
+    console.error(e);
+    app.exit(1);
+  }
+});

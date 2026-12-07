@@ -81,6 +81,10 @@ function sanitize(raw) {
     if (raw.settings.phoneSide === 'left' || raw.settings.phoneSide === 'right') d.settings.phoneSide = raw.settings.phoneSide;
     if (['top', 'middle', 'bottom', 'side'].indexOf(raw.settings.phoneSpot) >= 0) d.settings.phoneSpot = raw.settings.phoneSpot;
     if (Number.isFinite(raw.settings.phoneSpeed) && raw.settings.phoneSpeed >= 0.4 && raw.settings.phoneSpeed <= 3) d.settings.phoneSpeed = raw.settings.phoneSpeed;
+    const pc = raw.settings.phoneCal;
+    if (pc && (pc.side === 'left' || pc.side === 'right') && pc.disp && [pc.disp.width, pc.disp.height, pc.top, pc.bottom, pc.a, pc.b].every(Number.isFinite) && pc.a > 0 && pc.bottom > pc.top) {
+      d.settings.phoneCal = { side: pc.side, disp: { width: pc.disp.width, height: pc.disp.height }, top: pc.top, bottom: pc.bottom, a: pc.a, b: pc.b, at: Number(pc.at) || 0 };
+    }
     if (typeof raw.settings.scrcpyVersion === 'string') { d.settings.scrcpyVersion = raw.settings.scrcpyVersion.slice(0, 20); d.settings.scrcpyVersionOf = String(raw.settings.scrcpyVersionOf || '').slice(0, 400); }
     if (typeof raw.settings.phoneAddr === 'string' && /^[0-9.]{7,15}:\d{1,5}$/.test(raw.settings.phoneAddr)) d.settings.phoneAddr = raw.settings.phoneAddr;
     if (typeof raw.settings.scrcpyPath === 'string') d.settings.scrcpyPath = raw.settings.scrcpyPath.slice(0, 1000);
