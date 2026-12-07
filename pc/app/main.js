@@ -873,7 +873,7 @@ function init() {
     settings: function () { return model.settings; }, save: function () { store.save(); }
   });
   phoneBridge = makePhoneBridge({
-    electron: electron, control: phoneControl, mouse: new PhoneMouse(log, USER_DIR), files: phone.files, log: log,
+    electron: electron, control: phoneControl, mouse: new PhoneMouse(log, USER_DIR), files: phone.files, log: log, userDir: USER_DIR,
     settings: function () { return model.settings; }, baseWeb: baseWeb, uiFile: ui
   });
   phoneBridge.start();

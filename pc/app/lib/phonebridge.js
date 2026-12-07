@@ -5,6 +5,7 @@
 // New photos, screenshots and downloads on the phone pop up in a small stack in that corner of the screen, ready to
 // drag onto the PC (fresh.html).
 const path = require('path');
+const { makeClipFiles } = require('./clipfiles');
 
 // Windows virtual-key codes to USB HID keyboard usages.
 const VK = {};
@@ -119,6 +120,7 @@ function makePhoneBridge(o) {
         onPhone = true; rx = 0; ry = 0; wheelRest = 0; panRest = 0;
         kb.reset();
         o.control.wake();
+        if (clipFiles) clipFiles.toPhone();      // a file or picture copied on the PC, ready to paste on the phone
         // start at the phone's near edge, so the pointer seems to carry straight on from the PC
         if (zone && zone.cal) {
           // lined up: from the phone's top corner, down to the height level with where the mouse left the PC
@@ -166,7 +168,13 @@ function makePhoneBridge(o) {
         // The phone keeps showing its pointer even with the mouse gone, so it's tucked into the far bottom corner,
         // where only the arrow's tip fits and the screen's rounded corner hides that.
         park();
-        if (clipOn()) o.control.getClipboard();   // anything copied on the phone, ready to paste on the PC
+        if (clipOn()) {
+          // anything copied on the phone, ready to paste on the PC: text comes straight back; if none does, the
+          // phone's clipboard holds a file or picture (or nothing), which takes Focus on the phone to fetch
+          const asked = Date.now();
+          o.control.getClipboard();
+          if (clipFiles) setTimeout(function () { if (phoneSaidAt < asked && !onPhone) clipFiles.fromPhone(); }, 500);
+        }
         if (p[1] && p[1] !== 'edge') o.log('phone mouse: back on the PC (' + p[1] + ')');
         showFresh();
         break;
@@ -233,7 +241,12 @@ function makePhoneBridge(o) {
   // stay on the PC. `shared` is the text both sides have, so a copy isn't bounced back to where it came from.
 
   const clip = o.electron.clipboard;
-  let clipTimer = null, shared = null;
+  let clipTimer = null, shared = null, phoneSaidAt = 0;
+  // files and pictures (clipfiles.js): sent across as the mouse crosses
+  const clipFiles = clip && o.files && o.userDir ? makeClipFiles({
+    adb: o.files.adb, serial: o.files.serial, clipboard: clip, nativeImage: o.electron.nativeImage, userDir: o.userDir, log: o.log,
+    enabled: function () { return clipOn(); }
+  }) : null;
   function clipOn() { return !!clip && settings().phoneClipboard !== false && o.control.state() === 'live'; }
   function privatePC() {
     try {
@@ -248,6 +261,7 @@ function makePhoneBridge(o) {
     clearInterval(clipTimer);
     if (!clip) return;
     shared = pcText();            // what's already on the PC when the phone connects stays put
+    if (clipFiles) clipFiles.settle();
     clipTimer = setInterval(function () {
       if (!clipOn()) return;
       const t = pcText();
@@ -259,6 +273,7 @@ function makePhoneBridge(o) {
   }
   function stopClip() { clearInterval(clipTimer); clipTimer = null; }
   if (o.control.onClipboard) o.control.onClipboard(function (t) {
+    phoneSaidAt = Date.now();
     if (!clip || settings().phoneClipboard === false || typeof t !== 'string' || !t || t === shared) return;
     shared = t;
     try { clip.writeText(t); } catch (e) { }

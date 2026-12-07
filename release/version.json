@@ -1,6 +1,6 @@
 {
-  "code": 21,
-  "name": "1.7",
-  "notes": "Focus now shows your own wallpaper and takes its colours from it. Change it in Setup or Wallpaper & style.",
+  "code": 22,
+  "name": "1.8",
+  "notes": "Copy a picture or file on your PC and paste it on your phone (and the other way round), when your phone is beside the PC.",
   "apk": "https://raw.githubusercontent.com/Farmerboy14/focus/main/release/Focus.apk"
 }

@@ -1,6 +1,6 @@
 {
-  "version": 35,
-  "name": "1.18",
+  "version": 36,
+  "name": "1.19",
   "minBootstrap": 1,
-  "notes": "One clipboard: copy text on your PC or your phone and paste it on the other. Passwords copied from a password manager stay on the PC. (Settings: One clipboard.)"
+  "notes": "Copy a picture or file on your PC, move the mouse onto your phone, and paste it there; copy one on your phone and it's ready to paste on the PC when the mouse comes back. Needs Focus 1.8 on the phone."
 }

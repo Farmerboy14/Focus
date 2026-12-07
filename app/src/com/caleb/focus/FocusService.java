@@ -110,6 +110,8 @@ public class FocusService extends AccessibilityService {
             int type = e.getEventType();
             if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
                 if ("com.android.systemui".equals(pkg)) return;
+                // the invisible helper for the clipboard shared with the PC isn't the app in front
+                if (pkg.equals(getPackageName()) && e.getClassName() != null && e.getClassName().toString().endsWith("ClipActivity")) return;
                 // Only real screens count: popups, autofill and overlays are not the app in front.
                 if (!isActivity(pkg, e.getClassName())) return;
                 if (Apps.isSystemSafe(this, pkg) && !pkg.equals(getPackageName())
