@@ -43,7 +43,7 @@
   $('edge').addEventListener('click', function () { act({ type: 'edge' }); });
   api.on('calib:view', function (v) { view = v; paint(); });
 
-  document.addEventListener('mousemove', function (e) { if (view && view.follow && !e.target.closest('.card')) act({ type: 'move', y: e.clientY }); });
+  document.addEventListener('mousemove', function (e) { if (view && (view.follow || view.track) && !e.target.closest('.card')) act({ type: 'move', y: e.clientY }); });
   document.addEventListener('click', function (e) { if (!e.target.closest('.card')) act({ type: 'click', y: e.clientY }); });
   document.addEventListener('wheel', function (e) { e.preventDefault(); act({ type: 'wheel', dy: e.deltaY }); }, { passive: false });
   document.addEventListener('keydown', function (e) {

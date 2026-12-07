@@ -322,7 +322,8 @@ function makePhoneBridge(o) {
       if (yes) o.control.wake();
     },
     place: place,
-    park: park
+    park: park,
+    wake: function () { o.control.wake(); }
   };
 }
 

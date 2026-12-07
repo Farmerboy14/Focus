@@ -132,6 +132,10 @@ function makeCalibrate(o) {
         else if (old && old.a > 0) s.c = old.a * yReal + old.b;
         else s.c = (s.kind === 'pointA' ? 0.25 : 0.75) * 900;
         s.c = Math.max(0, Math.round(s.c));
+        // how far the phone's pointer goes per pixel the mouse moves: about what the last line-up measured
+        s.k = old && old.a > 0 ? Math.min(8, old.a) : 3;
+        s.my = null;
+        if (o.bridge.wake) o.bridge.wake();
         o.bridge.place(s.c);
       }
       if (!wins[s.display] || Object.keys(wins).length !== 1) open([z.display], z.display.id);
@@ -144,8 +148,8 @@ function makeCalibrate(o) {
     monB: ['Once more, lower down', 'Same again with this lower line. Two heights let Focus match a smaller or bigger screen all the way from top to bottom.', 'Enter when it\'s straight · Esc to stop'],
     top: ['Where your phone starts', 'Move your mouse up and down until the line is level with the TOP edge of your phone\'s screen (the lit part), then click. ↑ ↓ nudge it.', 'Click or Enter · Esc to stop', 'My phone starts above this screen'],
     bottom: ['Where your phone ends', 'Now level with the BOTTOM edge of your phone\'s screen, then click. If your phone goes past the bottom of this screen, use the button.', 'Click or Enter · Esc to stop', 'My phone goes below this screen'],
-    pointA: ['Line up the pointer', 'Your phone\'s pointer is at its edge. Use ↑ ↓ (or scroll) to move it until its tip is level with this line. Shift moves it finer.', 'Enter when it\'s level · Esc to stop'],
-    pointB: ['Once more, lower down', 'Same again: move the phone\'s pointer until its tip is level with this line.', 'Enter when it\'s level · Esc to stop']
+    pointA: ['Line up your phone\'s pointer', 'This line stays put. Look at your phone: its pointer is at the left edge. Move your mouse up and down and the phone\'s pointer follows; click when its tip is level with this line. ↑ ↓ or scroll nudge it (Shift for finer).', 'Click or Enter · Esc to stop'],
+    pointB: ['Once more, lower down', 'Same again: move your mouse until the phone\'s pointer tip is level with this line, then click.', 'Click or Enter · Esc to stop']
   };
 
   function paint() {
@@ -165,7 +169,8 @@ function makeCalibrate(o) {
       const marks = [];
       if (run.top != null && s.kind !== 'top') marks.push(run.top);
       if (run.bottom != null && s.kind !== 'bottom') marks.push(run.bottom);
-      send(s.display, { line: s.y, card: card, toward: toward, follow: s.kind === 'top' || s.kind === 'bottom', marks: marks, phone: true });
+      const follow = s.kind === 'top' || s.kind === 'bottom';
+      send(s.display, { line: s.y, card: card, toward: toward, follow: follow, track: !follow, marks: marks, phone: true });
     }
   }
 
@@ -220,13 +225,19 @@ function makeCalibrate(o) {
       paint();
       return;
     }
-    // the phone's pointer
+    // the phone's pointer: it follows the mouse up and down (the PC's line stays put), and the keys nudge it
+    if (a.type === 'move' && a.display === s.display && Number.isFinite(a.y)) {
+      if (s.my != null) { s.c = Math.max(0, s.c + (a.y - s.my) * s.k); placeSoon(s); }
+      s.my = a.y;
+      return;
+    }
     if (d) {
       const step = a.type === 'wheel' ? 12 : Math.abs(d) === 10 ? 60 : (a.shift ? 1 : 4);
       s.c = Math.max(0, s.c + Math.sign(d) * step);
-      o.bridge.place(s.c);
+      placeSoon(s);
       return;
     }
+    if (confirm) s.c = Math.round(s.c);
     if (confirm) {
       const pt = { y: s.y * s.scale, c: s.c };
       if (s.kind === 'pointA') { run.aPt = pt; next(); return; }
@@ -240,6 +251,13 @@ function makeCalibrate(o) {
       run.fit = fit;
       next();
     }
+  }
+
+  /** Puts the phone's pointer at the step's height, at most every 30ms (the mouse moves much faster than that). */
+  let placeTimer = null;
+  function placeSoon(s) {
+    if (placeTimer) return;
+    placeTimer = setTimeout(function () { placeTimer = null; if (run && run.steps[run.i] === s) o.bridge.place(Math.round(s.c)); }, 30);
   }
 
   function finish(why) {

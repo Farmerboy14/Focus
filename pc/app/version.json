@@ -1,6 +1,6 @@
 {
-  "version": 33,
-  "name": "1.17",
+  "version": 34,
+  "name": "1.17.1",
   "minBootstrap": 1,
-  "notes": "Line up your screens no longer moves monitors in Windows (that could make the wrong one your main display). Instead you line up two heights, and Focus carries the mouse across at the matching height, so a smaller monitor lines up from top to bottom."
+  "notes": "Line up your screens, steps 5 and 6: move your mouse up and down and your phone's pointer follows (the line on the PC stays put); click when it's level."
 }

@@ -62,7 +62,7 @@ app.whenReady().then(async () => {
     await click(900);
     ok('marked the bottom; a bottom above the top was refused');
 
-    assert.strictEqual(await title(), 'Line up the pointer');
+    assert.strictEqual(await title(), 'Line up your phone\'s pointer');
     assert.strictEqual(await lineTop(), '450px', 'a quarter of the way down the phone');
     assert.strictEqual(places[places.length - 1], 225, 'the phone\'s pointer put at a first guess');
     await key('Down'); await key('Down');
@@ -72,15 +72,18 @@ app.whenReady().then(async () => {
     assert.strictEqual(await title(), 'Once more, lower down');
     assert.strictEqual(await lineTop(), '750px');
     assert.strictEqual(places[places.length - 1], 699, 'the second guess follows from the first');
+    move(600); await wait(60); move(610); await wait(120);
+    assert.strictEqual(places[places.length - 1], 729, 'the phone\'s pointer follows the mouse down (3 per pixel at first)');
+    assert.strictEqual(await lineTop(), '750px', 'while the line on the PC stays put');
     await key('Up', ['shift']);
-    assert.strictEqual(places[places.length - 1], 698, 'shift moves it finer');
+    assert.strictEqual(places[places.length - 1], 728, 'shift moves it finer');
     await key('Enter');
     await wait(300);
 
     assert.strictEqual(done, 'Lined up.');
     const c = settings.phoneCal;
     assert.deepStrictEqual([c.side, c.top, c.bottom, c.disp.width], ['right', 300, 900, screen.getPrimaryDisplay().bounds.width]);
-    assert.strictEqual(c.a, 1.55); assert.strictEqual(c.b, -464.5);
+    assert.strictEqual(c.a, 1.65); assert.strictEqual(c.b, -509.5);
     ok('saved: ' + JSON.stringify(c));
     assert.ok(calls.indexOf('calibrating true') === 0 && calls.indexOf('calibrating false') > 0 && calls.indexOf('park') > 0, calls.join(','));
     assert.strictEqual(BrowserWindow.getAllWindows().filter((x) => !x.isDestroyed()).length, 0, 'the layer is gone');
@@ -112,7 +115,7 @@ app.whenReady().then(async () => {
     w3.sendInputEvent({ type: 'mouseDown', x: r3[0], y: r3[1], button: 'left', clickCount: 1 });
     w3.sendInputEvent({ type: 'mouseUp', x: r3[0], y: r3[1], button: 'left', clickCount: 1 });
     await wait(300);
-    assert.strictEqual(await w3.executeJavaScript('document.getElementById("title").textContent'), 'Line up the pointer');
+    assert.strictEqual(await w3.executeJavaScript('document.getElementById("title").textContent'), 'Line up your phone\'s pointer');
     const H = screen.getPrimaryDisplay().bounds.height;
     assert.strictEqual(await w3.executeJavaScript('document.getElementById("line").style.top'), Math.round(300 + 0.25 * (H - 300)) + 'px', 'the marks fall on the part beside the screen');
     w3.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
