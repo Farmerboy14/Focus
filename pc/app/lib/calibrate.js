@@ -150,8 +150,8 @@ function makeCalibrate(o) {
 
   const TEXT = {
     monitor: ['Line up your monitors', 'Look across both screens. Use ↑ ↓ (or scroll) to move the line on your other screen until it lines up with the line on this one, as if it were one straight line.', 'Enter when it\'s straight · Esc to stop'],
-    top: ['Where your phone starts', 'Move your mouse up and down until the line is level with the TOP edge of your phone\'s screen (the lit part), then click. ↑ ↓ nudge it.', 'Click or Enter · Esc to stop'],
-    bottom: ['Where your phone ends', 'Now level with the BOTTOM edge of your phone\'s screen, then click.', 'Click or Enter · Esc to stop'],
+    top: ['Where your phone starts', 'Move your mouse up and down until the line is level with the TOP edge of your phone\'s screen (the lit part), then click. ↑ ↓ nudge it.', 'Click or Enter · Esc to stop', 'My phone starts above this screen'],
+    bottom: ['Where your phone ends', 'Now level with the BOTTOM edge of your phone\'s screen, then click. If your phone goes past the bottom of this screen, use the button.', 'Click or Enter · Esc to stop', 'My phone goes below this screen'],
     pointA: ['Line up the pointer', 'Your phone\'s pointer is at its edge. Use ↑ ↓ (or scroll) to move it until its tip is level with this line. Shift moves it finer.', 'Enter when it\'s level · Esc to stop'],
     pointB: ['Once more, lower down', 'Same again: move the phone\'s pointer until its tip is level with this line.', 'Enter when it\'s level · Esc to stop']
   };
@@ -160,7 +160,7 @@ function makeCalibrate(o) {
     if (!run) return;
     const s = run.steps[run.i];
     if (!s) return;
-    const n = run.steps.length, card = { title: TEXT[s.kind][0], text: TEXT[s.kind][1], hint: TEXT[s.kind][2], step: (run.i + 1) + ' of ' + n, error: run.error || '' };
+    const n = run.steps.length, card = { title: TEXT[s.kind][0], text: TEXT[s.kind][1], hint: TEXT[s.kind][2], step: (run.i + 1) + ' of ' + n, error: run.error || '', button: TEXT[s.kind][3] || '' };
     if (s.kind === 'monitor') {
       const main = screen.getPrimaryDisplay();
       const other = byId(s.other);
@@ -199,7 +199,10 @@ function makeCalibrate(o) {
       if (d) s.y += d * (a.type === 'wheel' ? 2 : 1);
       if (a.type === 'click' && a.display === s.display && Number.isFinite(a.y)) s.y = Math.round(a.y);
       s.y = Math.max(0, Math.min(H - 1, s.y));
-      if (confirm) {
+      // the phone reaching past this screen's top or bottom: it's only beside the screen up to that edge, so the
+      // mouse crosses anywhere from its top (or the screen's) down to the screen's bottom (or its)
+      if (a.type === 'edge') s.y = s.kind === 'top' ? 0 : H;
+      if (confirm || a.type === 'edge') {
         if (s.kind === 'top') run.top = s.y;
         else {
           if (s.y < run.top + 40) { run.error = 'That\'s above (or too close to) the top you marked. Mark the bottom edge of the phone\'s screen.'; paint(); return; }

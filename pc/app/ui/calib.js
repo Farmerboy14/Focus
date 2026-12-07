@@ -29,10 +29,13 @@
     $('err').textContent = c.error || '';
     $('err').classList.toggle('hidden', !c.error);
     $('hint').textContent = c.hint || '';
+    $('edge').textContent = c.button || '';
+    $('edge').classList.toggle('hidden', !c.button);
     // keep the card out of the way of the line
     $('card').classList.toggle('low', v.line != null && v.line < window.innerHeight * 0.45);
   }
 
+  $('edge').addEventListener('click', function () { act({ type: 'edge' }); });
   api.on('calib:view', function (v) { view = v; paint(); });
 
   document.addEventListener('mousemove', function (e) { if (view && view.follow && !e.target.closest('.card')) act({ type: 'move', y: e.clientY }); });

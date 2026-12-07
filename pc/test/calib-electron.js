@@ -94,6 +94,25 @@ app.whenReady().then(async () => {
     assert.strictEqual(done, 'Stopped.');
     assert.strictEqual(settings.phoneCal, c, 'the earlier calibration is kept');
     ok('Esc stops, keeping what was there');
+
+    // a phone that reaches past the bottom of the screen
+    K.start(); await wait(1500);
+    const w3 = BrowserWindow.getAllWindows()[0].webContents;
+    const click3 = async (y) => { w3.sendInputEvent({ type: 'mouseMove', x: 120, y }); w3.sendInputEvent({ type: 'mouseDown', x: 120, y, button: 'left', clickCount: 1 }); w3.sendInputEvent({ type: 'mouseUp', x: 120, y, button: 'left', clickCount: 1 }); await wait(250); };
+    await click3(300);
+    assert.strictEqual(await w3.executeJavaScript('document.getElementById("edge").textContent'), 'My phone goes below this screen');
+    const r3 = await w3.executeJavaScript('(function () { const b = document.getElementById("edge").getBoundingClientRect(); return [Math.round(b.x + b.width / 2), Math.round(b.y + b.height / 2)]; })()');
+    if (shots) fs.writeFileSync(path.join(shots, 'calib-bottom.png'), (await w3.capturePage()).toPNG());
+    w3.sendInputEvent({ type: 'mouseMove', x: r3[0], y: r3[1] });
+    w3.sendInputEvent({ type: 'mouseDown', x: r3[0], y: r3[1], button: 'left', clickCount: 1 });
+    w3.sendInputEvent({ type: 'mouseUp', x: r3[0], y: r3[1], button: 'left', clickCount: 1 });
+    await wait(300);
+    assert.strictEqual(await w3.executeJavaScript('document.getElementById("title").textContent'), 'Line up the pointer');
+    const H = screen.getPrimaryDisplay().bounds.height;
+    assert.strictEqual(await w3.executeJavaScript('document.getElementById("line").style.top'), Math.round(300 + 0.25 * (H - 300)) + 'px', 'the marks fall on the part beside the screen');
+    w3.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
+    await wait(300);
+    ok('"My phone goes below this screen" takes the screen\'s bottom as the phone\'s');
     console.log('\nall calibration checks passed');
     app.exit(0);
   } catch (e) {

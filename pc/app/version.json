@@ -1,6 +1,6 @@
 {
-  "version": 30,
-  "name": "1.16",
+  "version": 31,
+  "name": "1.16.1",
   "minBootstrap": 1,
-  "notes": "Line up your screens (Settings): nudge a line across your monitors so the mouse crosses between them in a straight line, and mark where your phone sits so the pointer lands on it level with where it left the PC."
+  "notes": "Line up your screens: if your phone reaches past the bottom (or top) of the screen, there's a button for that, and it crosses over anywhere it's beside the screen."
 }

@@ -24,7 +24,8 @@
   .card p { font-size: 14px; line-height: 1.55; color: var(--ink); opacity: .88; margin: 0; }
   .card .err { color: #ffb4a8; margin-top: 10px; }
   .card .hint { margin-top: 14px; font-family: var(--mono); font-size: 11px; letter-spacing: .08em; color: var(--muted); text-transform: uppercase; }
-  .card.hidden, .err.hidden { display: none; }
+  .card .edge { margin-top: 14px; }
+  .card.hidden, .err.hidden, .edge.hidden { display: none; }
 </style>
 </head>
 <body>
@@ -35,6 +36,7 @@
   <h1 id="title"></h1>
   <p id="text"></p>
   <p class="err hidden" id="err"></p>
+  <button class="btn edge hidden" id="edge"></button>
   <div class="hint" id="hint"></div>
 </div>
 <script src="palette.js"></script>
