@@ -1,6 +1,6 @@
 {
-  "version": 23,
-  "name": "1.13.2",
+  "version": 24,
+  "name": "1.13.3",
   "minBootstrap": 1,
-  "notes": "Fixes the thin strip of wallpaper showing along the left, right and bottom edges of the desktop."
+  "notes": "Fixes the strip of wallpaper along the edge of your second screen."
 }

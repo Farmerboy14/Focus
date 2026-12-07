@@ -309,7 +309,7 @@ function makeDesktop(o) {
     const p = w.phys;
     const r = await o.watcher.request('deskfit', [w.hwnd, p.x, p.y, p.width, p.height]);
     if (r && r.fixed) {
-      const line = 'desktop: the live layer didn\'t cover the screen (' + JSON.stringify(r.was) + ', wanted ' + [p.x, p.y, p.width, p.height].join(',') + '), now ' + JSON.stringify(r.now);
+      const line = 'desktop: the live layer didn\'t cover the screen (' + JSON.stringify(r.was) + ', wanted ' + JSON.stringify(r.want || [p.x, p.y, p.width, p.height]) + '), now ' + JSON.stringify(r.now);
       if (line !== w.fitLog) { w.fitLog = line; log(line); }
     }
   }

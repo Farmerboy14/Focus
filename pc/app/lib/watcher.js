@@ -45,6 +45,24 @@ public static class FocusDesk {
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool SystemParametersInfo(uint a, uint p, string v, uint f);
   [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h, out FocusWin.RECT r);
   [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h, ref POINT p);
+  [StructLayout(LayoutKind.Sequential)] public struct MONITORINFO { public int cbSize; public FocusWin.RECT rcMonitor; public FocusWin.RECT rcWork; public uint dwFlags; }
+  [DllImport("user32.dll")] static extern IntPtr MonitorFromRect(ref FocusWin.RECT r, uint f);
+  [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr h, ref MONITORINFO mi);
+
+  /**
+   * The screen's own rectangle, from Windows, for the monitor this rectangle is on (a pixel past each edge).
+   * Focus works the size out from Electron's scaled coordinates, which can come out a few pixels off on a second
+   * monitor or at an odd scale; Windows' own numbers can't.
+   */
+  static void Snap(ref int x, ref int y, ref int w, ref int h) {
+    FocusWin.RECT r; r.Left = x + 2; r.Top = y + 2; r.Right = x + w - 2; r.Bottom = y + h - 2;
+    IntPtr mon = MonitorFromRect(ref r, 2);
+    if (mon == IntPtr.Zero) return;
+    MONITORINFO mi = new MONITORINFO(); mi.cbSize = Marshal.SizeOf(typeof(MONITORINFO));
+    if (!GetMonitorInfo(mon, ref mi)) return;
+    x = mi.rcMonitor.Left - 1; y = mi.rcMonitor.Top - 1;
+    w = mi.rcMonitor.Right - mi.rcMonitor.Left + 2; h = mi.rcMonitor.Bottom - mi.rcMonitor.Top + 2;
+  }
 
   const int GWL_STYLE = -16, GWL_EXSTYLE = -20;
   // a normal window's frame: caption, the (invisible on Windows 10/11) resize border, and edges
@@ -101,6 +119,7 @@ public static class FocusDesk {
   /** Puts the window under the icons. x, y, w, h are the screen's rectangle in physical pixels. */
   public static string Embed(long hwnd, int x, int y, int w, int h) {
     Aware();
+    Snap(ref x, ref y, ref w, ref h);
     IntPtr me = new IntPtr(hwnd);
     if (!IsWindow(me)) return Res("none", "no window");
     IntPtr pm = FindWindow("Progman", null);
@@ -143,6 +162,7 @@ public static class FocusDesk {
    */
   public static string Fit(long hwnd, int x, int y, int w, int h) {
     Aware();
+    Snap(ref x, ref y, ref w, ref h);
     IntPtr me = new IntPtr(hwnd);
     if (!IsWindow(me)) return "{\"ok\":false}";
     FocusWin.RECT r = ClientOnScreen(me);
@@ -158,8 +178,8 @@ public static class FocusDesk {
       Place(me, parent, IntPtr.Zero, x - dl, y - dt, w + dl + dr, h + dt + db);
       n = ClientOnScreen(me);
     }
-    return "{\"ok\":true,\"fixed\":true,\"was\":[" + r.Left + "," + r.Top + "," + (r.Right - r.Left) + "," + (r.Bottom - r.Top) + "],\"now\":[" +
-      n.Left + "," + n.Top + "," + (n.Right - n.Left) + "," + (n.Bottom - n.Top) + "]}";
+    return "{\"ok\":true,\"fixed\":true,\"was\":[" + r.Left + "," + r.Top + "," + (r.Right - r.Left) + "," + (r.Bottom - r.Top) + "],\"want\":[" +
+      x + "," + y + "," + w + "," + h + "],\"now\":[" + n.Left + "," + n.Top + "," + (n.Right - n.Left) + "," + (n.Bottom - n.Top) + "]}";
   }
 
   /** Still in place? On 24H2 also puts it back under the icons and over Explorer's own wallpaper layer. */
