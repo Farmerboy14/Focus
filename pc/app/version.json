@@ -1,6 +1,6 @@
 {
-  "version": 34,
-  "name": "1.17.1",
+  "version": 35,
+  "name": "1.18",
   "minBootstrap": 1,
-  "notes": "Line up your screens, steps 5 and 6: move your mouse up and down and your phone's pointer follows (the line on the PC stays put); click when it's level."
+  "notes": "One clipboard: copy text on your PC or your phone and paste it on the other. Passwords copied from a password manager stay on the PC. (Settings: One clipboard.)"
 }

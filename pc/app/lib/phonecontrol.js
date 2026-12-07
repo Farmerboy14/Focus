@@ -69,10 +69,53 @@ function mouseReports(buttons, dx, dy, wheel, pan) {
   return out;
 }
 
+// Clipboard messages (scrcpy 3.x). To the phone: GET_CLIPBOARD (type, copy key: none) and SET_CLIPBOARD (type,
+// sequence u64 (0: no reply wanted), paste flag, u32 length, UTF-8). From the phone: CLIPBOARD (0, u32 length, UTF-8),
+// ACK_CLIPBOARD (1, u64) and UHID_OUTPUT (2, id u16, size u16, data: the keyboard's caps-lock light and such).
+const T_GET_CLIPBOARD = 8, T_SET_CLIPBOARD = 9;
+const CLIP_MAX = (1 << 18) - 14;
+
+function setClipboardMsg(text) {
+  let t = Buffer.from(String(text || ''), 'utf8');
+  if (t.length > CLIP_MAX) t = t.slice(0, CLIP_MAX);
+  const b = Buffer.alloc(14 + t.length);
+  b[0] = T_SET_CLIPBOARD;                 // bytes 1-8: sequence 0, byte 9: don't paste
+  b.writeUInt32BE(t.length, 10);
+  t.copy(b, 14);
+  return b;
+}
+
+/** Splits what the phone sent into whole messages; keeps a partial one for next time. */
+function readDeviceMessages(buf) {
+  const clips = [];
+  let i = 0;
+  for (;;) {
+    if (buf.length - i < 1) break;
+    const type = buf[i];
+    if (type === 0) {
+      if (buf.length - i < 5) break;
+      const n = buf.readUInt32BE(i + 1);
+      if (buf.length - i < 5 + n) break;
+      clips.push(buf.slice(i + 5, i + 5 + n).toString('utf8'));
+      i += 5 + n;
+    } else if (type === 1) {
+      if (buf.length - i < 9) break;
+      i += 9;
+    } else if (type === 2) {
+      if (buf.length - i < 5) break;
+      const n = buf.readUInt16BE(i + 3);
+      if (buf.length - i < 5 + n) break;
+      i += 5 + n;
+    } else { i = buf.length; break; }   // something unknown: drop it rather than misread everything after
+  }
+  return { clips: clips, rest: buf.slice(i) };
+}
+
 function makePhoneControl(o) {
   // o: { scrcpy(): Promise<string|null>, serial(): Promise<{serial}|{error}>, adb(): Promise<string|null>, log, settings(), save() }
   let shell = null, sock = null, state = 'off', starting = null, scid = '', version = '';
-  const listeners = [];
+  const listeners = [], clipListeners = [];
+  let inbox = Buffer.alloc(0);
 
   function run(exe, args, ms) {
     return new Promise(function (resolve) {
@@ -140,7 +183,7 @@ function makePhoneControl(o) {
         if (!(port > 0)) { setState('off', 'forward failed: ' + r.out.trim()); return false; }
         const cmd = 'CLASSPATH=' + DEVICE_JAR + ' app_process / com.genymobile.scrcpy.Server ' + version +
           ' scid=' + scid + ' log_level=info video=false audio=false control=true tunnel_forward=true' +
-          ' send_device_meta=false cleanup=true power_on=false clipboard_autosync=false';
+          ' send_device_meta=false cleanup=true power_on=false clipboard_autosync=true';
         const sh = spawn(adb, ['-s', serial, 'shell', cmd], { windowsHide: true });
         shell = sh;
         let said = '';
@@ -159,7 +202,13 @@ function makePhoneControl(o) {
         }
         if (!so) { o.log('phone control: no answer from the phone' + (said.trim() ? ': ' + said.trim().split('\n').pop() : '')); stop(); return false; }
         sock = so;
-        so.on('data', function () { });          // the phone's messages (clipboard and so on) aren't needed here
+        inbox = Buffer.alloc(0);
+        so.on('data', function (d) {              // the phone's messages: its clipboard (the rest aren't needed)
+          inbox = Buffer.concat([inbox, d]);
+          const r = readDeviceMessages(inbox);
+          inbox = r.rest;
+          r.clips.forEach(function (t) { clipListeners.forEach(function (f) { try { f(t); } catch (e) { } }); });
+        });
         so.on('error', function () { });
         so.on('close', function () { if (sock === so) { o.log('phone control: connection closed'); stop(); } });
         mouseOn = false; pending = null;          // the mouse is plugged in when the pointer first crosses over
@@ -211,6 +260,12 @@ function makePhoneControl(o) {
     stop: stop,
     state: function () { return state; },
     onState: function (f) { listeners.push(f); },
+    /** Text copied on the phone (sent by the phone as it's copied, and when asked for with getClipboard). */
+    onClipboard: function (f) { clipListeners.push(f); },
+    /** Puts text on the phone's clipboard. */
+    setClipboard: function (text) { return send(setClipboardMsg(text)); },
+    /** Asks the phone for what's on its clipboard (the answer comes to onClipboard). */
+    getClipboard: function () { return send(Buffer.from([T_GET_CLIPBOARD, 0])); },
     /** Relative movement, buttons (bit 0 left, 1 right, 2 middle, 3 back, 4 forward), wheel notches. */
     mouse: function (dx, dy, btns, wheel, pan) {
       if (btns != null) buttons = btns;
@@ -243,4 +298,4 @@ function makePhoneControl(o) {
   return api;
 }
 
-module.exports = { makePhoneControl, uhidCreate, uhidInput, uhidDestroy, mouseReports, MOUSE_DESC, KEYBOARD_DESC, ID_MOUSE, ID_KEYBOARD };
+module.exports = { makePhoneControl, setClipboardMsg, readDeviceMessages, uhidCreate, uhidInput, uhidDestroy, mouseReports, MOUSE_DESC, KEYBOARD_DESC, ID_MOUSE, ID_KEYBOARD };

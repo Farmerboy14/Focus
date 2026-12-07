@@ -166,6 +166,7 @@ function makePhoneBridge(o) {
         // The phone keeps showing its pointer even with the mouse gone, so it's tucked into the far bottom corner,
         // where only the arrow's tip fits and the screen's rounded corner hides that.
         park();
+        if (clipOn()) o.control.getClipboard();   // anything copied on the phone, ready to paste on the PC
         if (p[1] && p[1] !== 'edge') o.log('phone mouse: back on the PC (' + p[1] + ')');
         showFresh();
         break;
@@ -174,9 +175,9 @@ function makePhoneBridge(o) {
 
   o.control.onState(function (s, why) {
     o.mouse.arm(s === 'live' && !calibrating);
-    if (s === 'live') startFresh();
+    if (s === 'live') { startFresh(); startClip(); }
     if (s === 'off') {
-      stopFresh();
+      stopFresh(); stopClip();
       if (on) { clearTimeout(retry); retry = setTimeout(connect, why === 'no scrcpy' || why === 'no adb' ? 120000 : 20000); }
     }
   });
@@ -220,12 +221,48 @@ function makePhoneBridge(o) {
     clearInterval(aliveTimer); aliveTimer = null; onPhone = false;
     o.mouse.arm(false);
     o.control.stop();
-    stopFresh();
+    stopFresh(); stopClip();
   }
   function stop() {
     stopPhone();
     if (mouseOn) { mouseOn = false; o.mouse.stop(); }
   }
+
+  // ---------- one clipboard: copy on either, paste on the other ----------
+  // Text only (it's what the phone's connection carries). Copies a password manager marks as private on the PC
+  // stay on the PC. `shared` is the text both sides have, so a copy isn't bounced back to where it came from.
+
+  const clip = o.electron.clipboard;
+  let clipTimer = null, shared = null;
+  function clipOn() { return !!clip && settings().phoneClipboard !== false && o.control.state() === 'live'; }
+  function privatePC() {
+    try {
+      if (clip.has('ExcludeClipboardContentFromMonitorProcessing') || clip.has('Clipboard Viewer Ignore')) return true;
+      const b = clip.readBuffer('CanIncludeInClipboardHistory');
+      if (b && b.length >= 4 && b.readUInt32LE(0) === 0) return true;
+    } catch (e) { }
+    return false;
+  }
+  function pcText() { try { return clip.readText(); } catch (e) { return ''; } }
+  function startClip() {
+    clearInterval(clipTimer);
+    if (!clip) return;
+    shared = pcText();            // what's already on the PC when the phone connects stays put
+    clipTimer = setInterval(function () {
+      if (!clipOn()) return;
+      const t = pcText();
+      if (!t || t === shared || t.length > 250000) return;
+      shared = t;
+      if (privatePC()) return;
+      o.control.setClipboard(t);
+    }, 600);
+  }
+  function stopClip() { clearInterval(clipTimer); clipTimer = null; }
+  if (o.control.onClipboard) o.control.onClipboard(function (t) {
+    if (!clip || settings().phoneClipboard === false || typeof t !== 'string' || !t || t === shared) return;
+    shared = t;
+    try { clip.writeText(t); } catch (e) { }
+  });
 
   // ---------- new files from the phone, in that corner of the screen ----------
 

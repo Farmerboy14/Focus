@@ -14,7 +14,7 @@ function defaults() {
     yt: { day: '', usedSec: 0 },
     seen: {},
     steps: {},
-    settings: { startWithWindows: true, showWidget: true, widget: null, desktop: true, deskSide: 'right', deskStyle: 'live', deskSecond: 'day', theme: 'night', themePhotoAt: 0, baseAt: '', planAt: 0, phoneBeside: true, phoneSide: 'right', phoneSpot: 'bottom', phoneSpeed: 1, origWall: null, phoneWifi: true, phoneAddr: '' },
+    settings: { startWithWindows: true, showWidget: true, widget: null, desktop: true, deskSide: 'right', deskStyle: 'live', deskSecond: 'day', theme: 'night', themePhotoAt: 0, baseAt: '', planAt: 0, phoneBeside: true, phoneClipboard: true, phoneSide: 'right', phoneSpot: 'bottom', phoneSpeed: 1, origWall: null, phoneWifi: true, phoneAddr: '' },
     pair: { code: '', lastId: '' }
   };
 }
@@ -79,6 +79,7 @@ function sanitize(raw) {
     if (Number.isFinite(raw.settings.planAt)) d.settings.planAt = raw.settings.planAt;
     if (typeof raw.settings.phoneBeside === 'boolean') d.settings.phoneBeside = raw.settings.phoneBeside;
     if (raw.settings.phoneSide === 'left' || raw.settings.phoneSide === 'right') d.settings.phoneSide = raw.settings.phoneSide;
+    if (typeof raw.settings.phoneClipboard === 'boolean') d.settings.phoneClipboard = raw.settings.phoneClipboard;
     if (['top', 'middle', 'bottom', 'side'].indexOf(raw.settings.phoneSpot) >= 0) d.settings.phoneSpot = raw.settings.phoneSpot;
     if (Number.isFinite(raw.settings.phoneSpeed) && raw.settings.phoneSpeed >= 0.4 && raw.settings.phoneSpeed <= 3) d.settings.phoneSpeed = raw.settings.phoneSpeed;
     if (Array.isArray(raw.settings.screenCal)) {

@@ -854,6 +854,9 @@
     const on = st.settings.phoneBeside !== false;
     $('tBeside').classList.toggle('on', on);
     $('tBeside').setAttribute('aria-checked', on ? 'true' : 'false');
+    const clipOn = st.settings.phoneClipboard !== false;
+    $('tClip').classList.toggle('on', clipOn);
+    $('tClip').setAttribute('aria-checked', clipOn ? 'true' : 'false');
     document.querySelectorAll('.besideopt').forEach(function (r) { r.classList.toggle('hidden', !on); });
     const side = st.settings.phoneSide || 'right', spot = st.settings.phoneSpot || 'bottom';
     $('phoneSide').querySelectorAll('button').forEach(function (b) { b.classList.toggle('on', b.dataset.v === side); });
@@ -879,6 +882,7 @@
   });
   $('calibForget').addEventListener('click', function () { calibNote = ''; call('calib:forget').then(function () { return call('state:get'); }).then(function (s) { apply(s); }); });
   api.on('calib:done', function (msg) { calibNote = msg || ''; if (msg) $('calibMsg').textContent = msg; call('state:get').then(function (s) { apply(s); }); });
+  $('tClip').addEventListener('click', function () { call('settings:set', { phoneClipboard: st.settings.phoneClipboard === false }).then(function (s) { apply(s); }); });
   $('tBeside').addEventListener('click', function () { call('settings:set', { phoneBeside: st.settings.phoneBeside === false }).then(function (s) { apply(s); }); });
   $('phoneSide').addEventListener('click', function (e) { const b = e.target.closest('button'); if (b) call('settings:set', { phoneSide: b.dataset.v }).then(function (s) { apply(s); }); });
   $('phoneSpot').addEventListener('click', function (e) { const b = e.target.closest('button'); if (b) call('settings:set', { phoneSpot: b.dataset.v }).then(function (s) { apply(s); }); });

@@ -93,6 +93,7 @@ test('a whole session against a fake phone: server pushed and started, then a vi
     conns++;
     if (conns < 2) { so.destroy(); return; }            // not listening yet the first time, like the real server
     so.write(Buffer.from([0]));                         // the dummy byte
+    server.phone = so;
     so.on('data', (d) => got.push(d));
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
@@ -153,6 +154,23 @@ esac
   assert.ok(all.indexOf(Buffer.from([13, 0, 1, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0])) > 0, 'and everything let go');
   assert.strictEqual(all.indexOf(Buffer.from('Focus mouse'), m + 20), -1, 'plugged in once');
   assert.deepStrictEqual(states.slice(0, 2), ['starting', 'live']);
+  assert.ok(/clipboard_autosync=true/.test(c), 'the phone sends what\'s copied on it');
+  // the phone's clipboard, arriving in two pieces after a caps-lock light message
+  const clips = [];
+  ctl.onClipboard((t) => clips.push(t));
+  const msg = Buffer.concat([Buffer.from([2, 0, 1, 0, 1, 2]), Buffer.from([0, 0, 0, 0, 10]), Buffer.from('from phone')]);
+  server.phone.write(msg.slice(0, 9)); await new Promise((r) => setTimeout(r, 50)); server.phone.write(msg.slice(9));
+  await new Promise((r) => setTimeout(r, 100));
+  assert.deepStrictEqual(clips, ['from phone']);
+  got.length = 0;
+  ctl.setClipboard('to phone ✓');
+  ctl.getClipboard();
+  await new Promise((r) => setTimeout(r, 100));
+  const sent = Buffer.concat(got);
+  const t = Buffer.from('to phone ✓');
+  assert.deepStrictEqual([...sent.slice(0, 14)], [9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, t.length], 'set clipboard: no reply wanted, don\'t paste');
+  assert.strictEqual(sent.slice(14, 14 + t.length).toString(), 'to phone ✓');
+  assert.deepStrictEqual([...sent.slice(14 + t.length)], [8, 0], 'and asking for the phone\'s');
   ctl.stop();
   server.close();
 });

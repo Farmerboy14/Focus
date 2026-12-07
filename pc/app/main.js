@@ -644,6 +644,7 @@ function setupIpc() {
   handle('settings:set', function (a) {
     if (typeof a.startWithWindows === 'boolean') { model.settings.startWithWindows = a.startWithWindows; applyLoginItem(); }
     if (typeof a.phoneBeside === 'boolean') model.settings.phoneBeside = a.phoneBeside;
+    if (typeof a.phoneClipboard === 'boolean') model.settings.phoneClipboard = a.phoneClipboard;
     if (a.phoneSide === 'left' || a.phoneSide === 'right') model.settings.phoneSide = a.phoneSide;
     if (['top', 'middle', 'bottom', 'side'].indexOf(a.phoneSpot) >= 0) model.settings.phoneSpot = a.phoneSpot;
     if (Number.isFinite(a.phoneSpeed) && a.phoneSpeed >= 0.4 && a.phoneSpeed <= 3) model.settings.phoneSpeed = a.phoneSpeed;
