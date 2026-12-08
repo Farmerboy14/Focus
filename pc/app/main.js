@@ -773,8 +773,6 @@ function setupIpc() {
   handle('music:get', function () { return music ? music.view() : null; });
   handle('music:do', function (a) { return music ? music.control(a) : false; });
   handle('music:open', function () { if (ytm) ytm.open(); return true; });
-  let musicNotes = 0;
-  handle('music:note', function (m) { if (musicNotes++ < 5) log('music: ' + String(m).slice(0, 200)); return true; });
   handle('calib:forget', function () { if (calib) calib.forget(); broadcast(); return true; });
   handle('desk:action', function (a) {
     a = a || {};
@@ -911,6 +909,11 @@ function init() {
     live: function () { return !!(phoneControl && phoneControl.state() === 'live'); },
     onChange: function (v) {
       [mainWin].concat(desktop ? desktop.windows() : []).forEach(function (w) { if (w && !w.isDestroyed()) w.webContents.send('music', v); });
+    },
+    onLevel: function (l, r) {
+      const lv = [Math.round(l * 1000), Math.round(r * 1000)];
+      if (mainWin && !mainWin.isDestroyed() && mainWin.isVisible()) mainWin.webContents.send('music:level', lv);
+      (desktop ? desktop.windows() : []).forEach(function (w) { if (!w.isDestroyed()) w.webContents.send('music:level', lv); });
     }
   });
   music.start();

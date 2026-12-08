@@ -62,6 +62,9 @@ function makeMusic(o) {
   }
 
   // ---------- the PC ----------
+  let meterOn = false;
+  function meter(on) { if (on !== meterOn && o.media && o.media.meter) { meterOn = on; o.media.meter(on); } }
+
   // Between songs Windows briefly has no song, and the next song's cover comes a moment after its title: the
   // player keeps showing the last song (and its cover) through that instead of blinking.
   let pcGone = null, pcArtFor = '', phoneGone = null;
@@ -69,7 +72,7 @@ function makeMusic(o) {
   if (o.media) {
     o.media.on('now', function (n) {
       if (!n) {
-        if (pc && !pcGone) pcGone = setTimeout(function () { pcGone = null; pc = null; pcArt = ''; pcArtFor = ''; changed(); pushToPhone(false); }, HOLD);
+        if (pc && !pcGone) pcGone = setTimeout(function () { pcGone = null; pc = null; pcArt = ''; pcArtFor = ''; meter(false); changed(); pushToPhone(false); }, HOLD);
         return;
       }
       clearTimeout(pcGone); pcGone = null;
@@ -86,9 +89,12 @@ function makeMusic(o) {
         setTimeout(function () { if (pc && pc.artId === id && !pc.artFile) { pcArt = ''; pcArtFor = ''; changed(); } }, HOLD);
       }
       pc = n;
+      meter(!!n.playing);
       changed();
       pushToPhone(false);
     });
+    // the visualizer's levels: Windows' volume meter, read only while music plays on this PC
+    o.media.on('level', function (l, r) { if (o.onLevel) o.onLevel(l, r); });
     o.media.on('meta', function (m) {
       if (m.sessions) o.log('music: Windows has media sessions for ' + (m.sessions.length ? m.sessions.join(', ') : 'nothing'));
       else if (m.error) o.log('music: ' + m.error);
@@ -164,7 +170,7 @@ function makeMusic(o) {
       poll();
     }, 1500);
   }
-  function stop() { clearInterval(timer); timer = null; if (o.media) o.media.stop(); }
+  function stop() { clearInterval(timer); timer = null; meter(false); if (o.media) o.media.stop(); }
 
   /** A control from a player on the PC: { device: 'pc'|'phone', cmd }. */
   async function control(a) {

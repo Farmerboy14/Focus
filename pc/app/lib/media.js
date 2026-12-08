@@ -52,19 +52,22 @@ function SaveArt($props, [string]$file) {
   try {
     $ras = Await ($props.Thumbnail.OpenReadAsync()) $Stream
     if (-not $ras) { return 'could not open the thumbnail' }
-    $size = [uint32]$ras.Size
-    if ($size -le 0) { return 'empty thumbnail' }
+    # read until it ends (its Size can come back as 0 from PowerShell, so don't rely on it)
     $reader = New-Object Windows.Storage.Streams.DataReader($ras.GetInputStreamAt(0))
-    [void](Await ($reader.LoadAsync($size)) ([uint32]))
-    $bytes = New-Object byte[] $size
-    $reader.ReadBytes($bytes)
-    [IO.File]::WriteAllBytes($file, $bytes)
+    $ms = New-Object IO.MemoryStream
+    do {
+      $n = [uint32](Await ($reader.LoadAsync([uint32]65536)) ([uint32]))
+      if ($n -gt 0) { $buf = New-Object byte[] $n; $reader.ReadBytes($buf); $ms.Write($buf, 0, $n) }
+    } while ($n -gt 0 -and $ms.Length -lt 8000000)
+    if ($ms.Length -lt 64) { return "empty thumbnail ($($ms.Length) bytes)" }
+    [IO.File]::WriteAllBytes($file, $ms.ToArray())
     $reader.Dispose(); $ras.Dispose()
     return ''
   } catch { return "$($_.Exception.Message)" }
 }
 
 function Act([string]$line) {
+  if ($line -match '^meter ([01])$') { if ($meterOk) { [FocusMeter]::Set($matches[1] -eq '1') }; return }
   $s = Pick
   if (-not $s) { return }
   if ($line -eq 'toggle') { [void](Await ($s.TryTogglePlayPauseAsync()) ([bool])) }
@@ -74,6 +77,61 @@ function Act([string]$line) {
   elseif ($line -eq 'prev') { [void](Await ($s.TrySkipPreviousAsync()) ([bool])) }
   elseif ($line -match '^seek (\d+)$') { [void](Await ($s.TryChangePlaybackPositionAsync([long]$matches[1] * 10000)) ([bool])) }
 }
+
+# The visualizer's levels: Windows' own volume meter for the speakers (what the level bars in Sound settings show).
+# Only read, never captured, so it can't change how anything sounds. Sent as "lv <left> <right>" (0-1000) about 30
+# times a second while turned on ("meter 1" / "meter 0").
+try {
+  Add-Type -TypeDefinition @"
+using System;
+using System.Threading;
+using System.Runtime.InteropServices;
+public static class FocusMeter {
+  [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class MMDeviceEnumerator { }
+  [Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IMMDeviceEnumerator { [PreserveSig] int EnumAudioEndpoints(int f, int m, out IntPtr d); [PreserveSig] int GetDefaultAudioEndpoint(int flow, int role, out IMMDevice dev); }
+  [Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IMMDevice { [PreserveSig] int Activate(ref Guid iid, int ctx, IntPtr p, [MarshalAs(UnmanagedType.IUnknown)] out object o); }
+  [Guid("C02216F6-8C67-4B5B-9D00-D008E73E0064"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IAudioMeterInformation { [PreserveSig] int GetPeakValue(out float p); [PreserveSig] int GetMeteringChannelCount(out int n);
+    [PreserveSig] int GetChannelsPeakValues(int n, [Out, MarshalAs(UnmanagedType.LPArray)] float[] p); }
+  static volatile bool on;
+  static Thread t;
+  public static void Set(bool v) {
+    on = v;
+    if (v && (t == null || !t.IsAlive)) { t = new Thread(Run); t.IsBackground = true; t.SetApartmentState(ApartmentState.MTA); t.Start(); }
+  }
+  static IAudioMeterInformation Meter() {
+    try {
+      var e = (IMMDeviceEnumerator)new MMDeviceEnumerator();
+      IMMDevice d;
+      if (e.GetDefaultAudioEndpoint(0, 1, out d) != 0 || d == null) return null;   // speakers, multimedia
+      Guid iid = typeof(IAudioMeterInformation).GUID;
+      object o;
+      if (d.Activate(ref iid, 23, IntPtr.Zero, out o) != 0) return null;              // CLSCTX_ALL
+      return (IAudioMeterInformation)o;
+    } catch (Exception) { return null; }
+  }
+  static void Run() {
+    IAudioMeterInformation m = null;
+    int n = 0;
+    float[] p = new float[2];
+    while (on) {
+      if (m == null || n++ % 90 == 0) m = Meter();   // look again every few seconds (the default speakers can change)
+      float l = 0, r = 0;
+      if (m != null) {
+        int c;
+        if (m.GetMeteringChannelCount(out c) == 0 && c >= 2 && m.GetChannelsPeakValues(2, p) == 0) { l = p[0]; r = p[1]; }
+        else { float v; if (m.GetPeakValue(out v) == 0) { l = v; r = v; } }
+      }
+      Console.Out.WriteLine("lv " + (int)(l * 1000) + " " + (int)(r * 1000));
+      Thread.Sleep(33);
+    }
+  }
+}
+"@
+  $meterOk = $true
+} catch { $meterOk = $false; Say (@{ error = "no volume meter: $($_.Exception.Message)" } | ConvertTo-Json -Compress) }
 
 # Commands come in on stdin, read in the background (Console.In would block the loop).
 $reader = New-Object IO.StreamReader([Console]::OpenStandardInput())
@@ -185,6 +243,11 @@ class PcMedia extends EventEmitter {
     const line = m ? 'seek ' + m[1] : (['toggle', 'play', 'pause', 'next', 'prev'].indexOf(cmd) >= 0 ? cmd : null);
     if (line && this.child) { try { this.child.stdin.write(line + '\n'); } catch (e) { } }
   }
+  /** The volume meter for the visualizer, on or off. */
+  meter(on) {
+    this.meterOn = !!on;
+    if (this.child) { try { this.child.stdin.write('meter ' + (on ? 1 : 0) + '\n'); } catch (e) { } }
+  }
   _spawn() {
     if (!this.on_) return;
     fs.mkdirSync(this.artDir, { recursive: true });
@@ -195,6 +258,7 @@ class PcMedia extends EventEmitter {
     this.child = c;
     this.buf = '';
     const started = Date.now();
+    if (this.meterOn) setTimeout(() => this.meter(true), 3000);
     c.stdout.on('data', (d) => {
       this.buf += d;
       let i;
@@ -202,6 +266,11 @@ class PcMedia extends EventEmitter {
         const line = this.buf.slice(0, i).trim();
         this.buf = this.buf.slice(i + 1);
         if (!line) continue;
+        if (line.charCodeAt(0) === 108 && line.indexOf('lv ') === 0) {   // "lv L R": the volume meter
+          const p = line.split(' ');
+          this.emit('level', Math.max(0, Math.min(1, Number(p[1]) / 1000)), Math.max(0, Math.min(1, Number(p[2]) / 1000)));
+          continue;
+        }
         const r = parseLine(line);
         if (!r) continue;
         if (r.meta) { this.emit('meta', r.meta); continue; }

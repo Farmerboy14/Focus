@@ -37,6 +37,10 @@ test('the helper script: WinRT awaited properly, stdin read without blocking, ev
   assert.match(SCRIPT, /New-Object Windows\.Storage\.Streams\.DataReader\(\$ras\.GetInputStreamAt\(0\)\)/, 'covers read with a DataReader');
   assert.match(SCRIPT, /\$artTries -lt 16/, 'and tried again while a cover is late');
   assert.deepStrictEqual(parseLine('{"artError":"no thumbnail yet"}'), { meta: { artError: 'no thumbnail yet' } });
+  assert.match(SCRIPT, /LoadAsync\(\[uint32\]65536\)/, 'covers read until they end (their Size can read as 0)');
+  assert.ok(!/\$ras\.Size/.test(SCRIPT), 'and the size isn\'t trusted');
+  assert.match(SCRIPT, /IAudioMeterInformation/, 'the visualizer reads Windows\' volume meter');
+  assert.ok(!/IAudioCaptureClient|AUDCLNT_STREAMFLAGS_LOOPBACK/.test(SCRIPT), 'and captures no sound');
 });
 
 test('the phone\'s report, and what the PC tells the phone', () => {
@@ -55,7 +59,8 @@ test('the phone\'s report, and what the PC tells the phone', () => {
 function setup(phoneReply) {
   const media = new EventEmitter();
   const did = [];
-  media.do = (c) => did.push(c); media.start = () => {}; media.stop = () => {};
+  const meter = [];
+  media.do = (c) => did.push(c); media.start = () => {}; media.stop = () => {}; media.meter = (on) => meter.push(on);
   const calls = [];
   let reply = phoneReply;
   const views = [];
@@ -71,7 +76,7 @@ function setup(phoneReply) {
       return { code: 0, out: Buffer.alloc(0) };
     }
   });
-  return { m, media, did, calls, views, set: (r) => { reply = r; } };
+  return { m, media, did, calls, views, meter, set: (r) => { reply = r; } };
 }
 
 test('what plays on the PC reaches the phone (with its art), and the phone\'s player can control the PC', async () => {
@@ -120,6 +125,17 @@ test('skipping a song: no blink between songs, and the old cover stays until the
   t.media.emit('now', null);
   await wait(4300);
   assert.strictEqual(t.m.view().pc, null, 'really stopped: gone after a few seconds');
+});
+
+test('the volume meter runs only while music plays on this PC', async () => {
+  const t = setup('{"allowed":true,"cmds":[]}');
+  const song = (playing) => ({ device: 'pc', title: 'One', artist: 'A', album: 'B', playing: playing, position: 0, duration: 1000, artFile: '', at: Date.now() });
+  t.media.emit('now', song(true)); t.media.emit('now', song(true));
+  t.media.emit('now', song(false));
+  t.media.emit('now', song(true));
+  assert.deepStrictEqual(t.meter, [true, false, true]);
+  t.m.stop();
+  assert.deepStrictEqual(t.meter, [true, false, true, false]);
 });
 
 test('an older Focus on the phone: noticed, and asked again only now and then', async () => {

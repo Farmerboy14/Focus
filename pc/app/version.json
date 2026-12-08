@@ -1,6 +1,6 @@
 {
-  "version": 40,
-  "name": "1.20.2",
+  "version": 41,
+  "name": "1.20.3",
   "minBootstrap": 1,
-  "notes": "Music player: album covers show, it no longer blinks away when you skip a song, and a visualizer moves to the music playing on this PC."
+  "notes": "Music player: the visualizer now reads Windows' volume meter instead of capturing the sound (which could make your audio sound worse), and album covers are read properly."
 }

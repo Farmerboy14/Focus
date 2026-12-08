@@ -78,7 +78,7 @@ async function shot(page, name) {
 }
 
 (async function () {
-  const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
+  const browser = await chromium.launch();
   const errors = [];
   let lastCtx = null;
   async function open(file, size, T) {
@@ -91,18 +91,15 @@ async function shot(page, name) {
     await page.exposeFunction('__invoke', backend(T));
     await page.clock.setFixedTime(T);
     await page.addInitScript(STUB);
-    // "the PC's sound" for the music visualizer: a few tones, louder in the bass, instead of Windows' loopback
+    // the PC's volume meter for the music visualizer: a beat with some swing
     await page.addInitScript(function () {
-      if (!navigator.mediaDevices) return;
-      navigator.mediaDevices.getUserMedia = async function () {
-        const ctx = new AudioContext(), out = ctx.createMediaStreamDestination();
-        [[55, .9], [110, .7], [220, .45], [440, .35], [880, .25], [1760, .18], [3520, .12], [7040, .08]].forEach(function (f) {
-          const o = ctx.createOscillator(), g = ctx.createGain();
-          o.type = 'sawtooth'; o.frequency.value = f[0]; g.gain.value = f[1] * 0.15;
-          o.connect(g).connect(out); o.start();
-        });
-        return out.stream;
-      };
+      let i = 0;
+      setInterval(function () {
+        if (!window.__emit) return;
+        i++;
+        const v = 420 + 380 * Math.abs(Math.sin(i / 3.1)) * (0.6 + 0.4 * Math.sin(i / 11));
+        window.__emit('music:level', [Math.round(v), Math.round(v * 0.93)]);
+      }, 33);
     });
     const q = file.indexOf('?');
     await page.goto('file://' + path.join(UI, q < 0 ? file : file.slice(0, q)) + (q < 0 ? '' : file.slice(q)));

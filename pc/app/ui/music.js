@@ -99,67 +99,33 @@
     q('.mu-go').addEventListener('click', openYTM);
     q('.mu-open').addEventListener('click', openYTM);
 
-    // ---------- the visualizer: the PC's sound, as bars behind the card ----------
-    // Only for music on this PC (the phone's sound doesn't come through the PC), only while it plays and the card
-    // can be seen. The sound is only measured, never kept or sent anywhere.
+    // ---------- the visualizer: the PC's volume, as bars behind the card ----------
+    // Windows' own volume meter (lib/media.js), read only while music plays on this PC; nothing is captured, so the
+    // sound itself is untouched. The bars scroll: the newest level on the right, the last second or so behind it.
     const viz = q('.mu-viz'), g = viz.getContext('2d');
-    let audio = null, starting = false, failed = false, raf = 0, lastDraw = 0, quietSince = 0, deskPaused = false;
-    const BARS = 40;
-    const levels = new Float32Array(BARS);
-    function want() { return !!(shown && shown.device === 'pc' && shown.playing) && !document.hidden && !deskPaused && !failed; }
-    async function startAudio() {
-      if (audio || starting) return;
-      starting = true;
-      try {
-        // Windows: the whole PC's sound (loopback). Electron needs a video track asked for with it; it's dropped at once.
-        const stream = await navigator.mediaDevices.getUserMedia({
-          audio: { mandatory: { chromeMediaSource: 'desktop' } }, video: { mandatory: { chromeMediaSource: 'desktop', maxWidth: 16, maxHeight: 16, maxFrameRate: 1 } }
-        });
-        stream.getVideoTracks().forEach(function (t) { t.stop(); });
-        if (!stream.getAudioTracks().length) throw new Error('no sound track');
-        const ctx = new AudioContext();
-        const an = ctx.createAnalyser();
-        an.fftSize = 1024; an.smoothingTimeConstant = 0.72;
-        ctx.createMediaStreamSource(stream).connect(an);
-        audio = { stream: stream, ctx: ctx, an: an, bins: new Uint8Array(an.frequencyBinCount) };
-      } catch (e) {
-        failed = true;
-        api.invoke('music:note', 'visualizer: ' + (e && (e.name + ' ' + e.message) || e)).catch(function () { });
-      } finally { starting = false; }
-    }
-    function stopAudio() {
-      if (!audio) return;
-      try { audio.stream.getTracks().forEach(function (t) { t.stop(); }); audio.ctx.close(); } catch (e) { }
-      audio = null;
-    }
+    const BARS = 44;
+    const hist = new Float32Array(BARS);
+    let raf = 0, lastDraw = 0, deskPaused = false, target = 0, cur = 0, lastLevelAt = 0;
+    function want() { return !!(shown && shown.device === 'pc' && shown.playing) && !document.hidden && !deskPaused; }
+    api.on('music:level', function (lv) {
+      // a little lift for quiet passages, so the bars move at normal listening volumes
+      target = Math.pow(Math.max(lv[0], lv[1]) / 1000, 0.6);
+      lastLevelAt = Date.now();
+      kick();
+    });
     function frame(t) {
       raf = 0;
-      if (!want()) {
-        // let the bars fall, then rest; stop listening after a while without music
-        decay();
-        if (!quietSince) quietSince = t;
-        if (t - quietSince > 15000) stopAudio();
-        if (levels.some(function (x) { return x > 0.01; })) raf = requestAnimationFrame(frame); else clear();
-        return;
+      const live = want() && Date.now() - lastLevelAt < 1500;
+      if (t - lastDraw >= 33) {
+        lastDraw = t;
+        cur = live ? cur + (target - cur) * (target > cur ? 0.7 : 0.3) : cur * 0.8;
+        for (let i = 0; i < BARS - 1; i++) hist[i] = hist[i + 1];
+        hist[BARS - 1] = cur;
+        if (!live) for (let i = 0; i < BARS; i++) hist[i] *= 0.85;
+        draw();
       }
-      quietSince = 0;
-      if (!audio) { startAudio(); raf = requestAnimationFrame(frame); return; }
-      if (t - lastDraw < 33) { raf = requestAnimationFrame(frame); return; }   // about 30 a second is plenty
-      lastDraw = t;
-      audio.an.getByteFrequencyData(audio.bins);
-      const n = audio.bins.length;
-      for (let i = 0; i < BARS; i++) {
-        // spread the bars over the musical range on a log scale (about 40 Hz to 16 kHz)
-        const a = Math.floor(Math.pow(i / BARS, 2.1) * n * 0.72) + 1, b = Math.max(a + 1, Math.floor(Math.pow((i + 1) / BARS, 2.1) * n * 0.72) + 1);
-        let m = 0;
-        for (let k = a; k < b && k < n; k++) m = Math.max(m, audio.bins[k]);
-        const val = Math.pow(m / 255, 1.4);
-        levels[i] = val > levels[i] ? val : levels[i] * 0.86 + val * 0.14;
-      }
-      draw();
-      raf = requestAnimationFrame(frame);
+      if (live || hist.some(function (x) { return x > 0.01; })) raf = requestAnimationFrame(frame); else clear();
     }
-    function decay() { for (let i = 0; i < BARS; i++) levels[i] *= 0.85; draw(); }
     function clear() { g.clearRect(0, 0, viz.width, viz.height); }
     function draw() {
       const w = viz.clientWidth, h = viz.clientHeight, dpr = window.devicePixelRatio || 1;
@@ -175,7 +141,7 @@
       g.fillStyle = grad;
       const gap = Math.max(2, w / BARS * 0.28), bw = Math.max(1, w / BARS - gap);
       for (let i = 0; i < BARS; i++) {
-        const bh = Math.max(1.5, levels[i] * h * 0.7);
+        const bh = Math.max(1.5, hist[i] * h * 0.7);
         const x = i * (bw + gap) + gap / 2;
         g.beginPath();
         if (g.roundRect) g.roundRect(x, h - bh, bw, bh + 4, Math.max(0, Math.min(bw / 2, 4))); else g.rect(x, h - bh, bw, bh);
