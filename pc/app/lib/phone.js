@@ -36,7 +36,7 @@ function makePhone(o) {
       const a = path.join(path.dirname(exe), process.platform === 'win32' ? 'adb.exe' : 'adb');
       return isFile(a) ? a : null;
     },
-    settings: settings, userDir: o.userDir || require('os').tmpdir(), log: log, nativeImage: o.electron.nativeImage
+    settings: settings, save: function () { o.save(); }, userDir: o.userDir || require('os').tmpdir(), log: log, nativeImage: o.electron.nativeImage
   });
   function send(ch, data) { if (stage && !stage.isDestroyed()) stage.webContents.send(ch, data); }
   function status(kind, message, extra) { send('phone:status', Object.assign({ kind: kind, message: message || '' }, extra || {})); }

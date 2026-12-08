@@ -1,6 +1,6 @@
 {
-  "version": 41,
-  "name": "1.20.3",
+  "version": 42,
+  "name": "1.20.4",
   "minBootstrap": 1,
-  "notes": "Music player: the visualizer now reads Windows' volume meter instead of capturing the sound (which could make your audio sound worse), and album covers are read properly."
+  "notes": "Focus only connects the mouse to your phone, never to another Android device plugged into the PC, and moves back to your phone by itself. Album covers: a new way to read them."
 }

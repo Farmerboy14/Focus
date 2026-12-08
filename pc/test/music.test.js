@@ -34,7 +34,8 @@ test('the helper script: WinRT awaited properly, stdin read without blocking, ev
   assert.match(SCRIPT, /OpenStandardInput\(\)\)\s*\n\$pending = \$reader\.ReadLineAsync\(\)/, 'a real StreamReader (Console.In.ReadLineAsync blocks)');
   ['TryTogglePlayPauseAsync', 'TryPlayAsync', 'TryPauseAsync', 'TrySkipNextAsync', 'TrySkipPreviousAsync', 'TryChangePlaybackPositionAsync'].forEach((m) => assert.ok(SCRIPT.includes(m), m));
   assert.match(SCRIPT, /\[int\]\$info\.PlaybackStatus -eq 4/, 'Playing is 4');
-  assert.match(SCRIPT, /New-Object Windows\.Storage\.Streams\.DataReader\(\$ras\.GetInputStreamAt\(0\)\)/, 'covers read with a DataReader');
+  assert.match(SCRIPT, /AsStreamForRead\(\[Windows\.Storage\.Streams\.IInputStream\]\$ras\)/, 'covers read through .NET\'s stream bridge');
+  assert.ok(!/GetInputStreamAt/.test(SCRIPT), 'not a method PowerShell can\'t see on the stream');
   assert.match(SCRIPT, /\$artTries -lt 16/, 'and tried again while a cover is late');
   assert.deepStrictEqual(parseLine('{"artError":"no thumbnail yet"}'), { meta: { artError: 'no thumbnail yet' } });
   assert.match(SCRIPT, /LoadAsync\(\[uint32\]65536\)/, 'covers read until they end (their Size can read as 0)');

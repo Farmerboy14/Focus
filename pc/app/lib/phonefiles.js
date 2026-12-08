@@ -56,8 +56,16 @@ function freeName(name, taken) {
 /** Quotes a path for the phone's shell. */
 function q(s) { return "'" + String(s).replace(/'/g, "'\\''") + "'"; }
 
+/** Your phone among the devices adb has ready: over Wi-Fi, else by cable; never some other device once it's known. */
+function pick(ready, st) {
+  if (st.phoneAddr && ready.indexOf(st.phoneAddr) >= 0) return st.phoneAddr;
+  if (st.phoneId) return ready.indexOf(st.phoneId) >= 0 ? st.phoneId : null;
+  if (st.phoneAddr) return null;          // a Wi-Fi phone that isn't answering: don't guess at what's plugged in
+  return ready[0] || null;                // never set up yet: the one plugged in
+}
+
 function makePhoneFiles(o) {
-  // o: { adb(): Promise<string|null> (path to adb), settings(), userDir, log, nativeImage }
+  // o: { adb(): Promise<string|null> (path to adb), settings(), save(), userDir, log, nativeImage }
   const cacheDir = path.join(o.userDir, 'phone-files');
   const byId = {};
   let serialCache = { at: 0, s: '' };
@@ -79,7 +87,11 @@ function makePhoneFiles(o) {
     });
   }
 
-  /** Which phone to talk to: the Wi-Fi one if it answers, else whatever is plugged in. Says why if none. */
+  /**
+   * Which phone to talk to: yours over Wi-Fi if it answers, else yours plugged in by cable. "Yours" is known by its
+   * own serial number (ro.serialno), learned the first time it's seen over Wi-Fi, so another Android device plugged
+   * into the PC is never picked instead. Before Focus has ever reached a phone over Wi-Fi, whatever is plugged in.
+   */
   async function serial() {
     if (serialCache.s && Date.now() - serialCache.at < 15000) return { serial: serialCache.s };
     const st = o.settings();
@@ -88,15 +100,26 @@ function makePhoneFiles(o) {
     if (r.code === -1) return { error: 'Focus couldn\'t find adb (it comes with scrcpy).' };
     const rows = r.out.split(/\r?\n/).slice(1).map(function (l) { return l.trim().split(/\s+/); }).filter(function (p) { return p.length >= 2; });
     const ready = rows.filter(function (p) { return p[1] === 'device'; }).map(function (p) { return p[0]; });
-    if (!ready.length) {
+    const s = pick(ready, st);
+    if (!s) {
       if (rows.some(function (p) { return p[1] === 'unauthorized'; })) return { error: 'Tap Allow on your phone to let this PC connect, then try again.' };
       return { error: 'Your phone isn\'t connected. Open the phone panel, or plug it in once.' };
     }
-    const s = st.phoneAddr && ready.indexOf(st.phoneAddr) >= 0 ? st.phoneAddr : ready[0];
+    if (s === st.phoneAddr && !st.phoneId) await learn(s);
     serialCache = { at: Date.now(), s: s };
     return { serial: s };
   }
 
+  /** Remembers the phone's own serial number (the same one it has when plugged in by cable). */
+  async function learn(addr) {
+    const r = await run(['-s', addr, 'shell', 'getprop ro.serialno'], 6000);
+    const id = String(r.out || '').trim();
+    if (r.code === 0 && /^[A-Za-z0-9]{4,32}$/.test(id)) {
+      o.settings().phoneId = id;
+      if (o.save) o.save();
+      o.log('phone: this is your phone (' + id + '); other devices plugged in will be left alone');
+    }
+  }
   function idOf(it) { return crypto.createHash('sha1').update(it.remote + '|' + it.size + '|' + it.mtime).digest('hex').slice(0, 20); }
   function localOf(it) { return path.join(cacheDir, it.id, it.name); }
   function cached(it) { try { return fs.statSync(localOf(it)).size === it.size; } catch (e) { return false; } }
@@ -216,4 +239,4 @@ function makePhoneFiles(o) {
   return { list: list, fetch: fetch, local: local, dragIcon: dragIcon, push: push, autoIds: autoIds, serial: serial, adb: o.adb, forget: function () { serialCache = { at: 0, s: '' }; } };
 }
 
-module.exports = { makePhoneFiles, parseList, freeName, listScript, kindOf };
+module.exports = { makePhoneFiles, parseList, freeName, listScript, kindOf, pick };

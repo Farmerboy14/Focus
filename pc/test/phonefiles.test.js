@@ -112,4 +112,14 @@ test('no adb: says where it comes from', async () => {
   assert.ok(/adb/.test(r.error), r.error);
 });
 
+test('only your phone is picked, never another device plugged into the PC', () => {
+  const { pick } = require('../app/lib/phonefiles');
+  const st = { phoneAddr: '192.168.1.174:5555', phoneId: '4C011JEC204821' };
+  assert.strictEqual(pick(['R9TX30NEPMA', '192.168.1.174:5555'], st), '192.168.1.174:5555', 'yours over Wi-Fi first');
+  assert.strictEqual(pick(['R9TX30NEPMA'], st), null, 'Wi-Fi gone and only another device plugged in: not that one');
+  assert.strictEqual(pick(['R9TX30NEPMA', '4C011JEC204821'], st), '4C011JEC204821', 'yours by cable');
+  assert.strictEqual(pick(['R9TX30NEPMA'], { phoneAddr: '192.168.1.174:5555' }), null, 'not learned yet: still no guessing');
+  assert.strictEqual(pick(['R9TX30NEPMA'], {}), 'R9TX30NEPMA', 'never set up: whatever is plugged in');
+});
+
 run();

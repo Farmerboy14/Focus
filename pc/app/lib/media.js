@@ -35,6 +35,7 @@ function Await($op, [Type]$t) {
 [void][Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType = WindowsRuntime]
 [void][Windows.Storage.Streams.IRandomAccessStreamWithContentType, Windows.Storage.Streams, ContentType = WindowsRuntime]
 [void][Windows.Storage.Streams.DataReader, Windows.Storage.Streams, ContentType = WindowsRuntime]
+[void][Windows.Storage.Streams.IInputStream, Windows.Storage.Streams, ContentType = WindowsRuntime]
 $Mgr = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]
 $Props = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties]
 $Stream = [Windows.Storage.Streams.IRandomAccessStreamWithContentType]
@@ -47,21 +48,26 @@ function Pick {
 }
 
 function SaveArt($props, [string]$file) {
-  # Windows' artwork stream, read through a DataReader (the plain WinRT way; no .NET stream bridging)
   if (-not $props -or -not $props.Thumbnail) { return 'no thumbnail yet' }
   try {
     $ras = Await ($props.Thumbnail.OpenReadAsync()) $Stream
     if (-not $ras) { return 'could not open the thumbnail' }
-    # read until it ends (its Size can come back as 0 from PowerShell, so don't rely on it)
-    $reader = New-Object Windows.Storage.Streams.DataReader($ras.GetInputStreamAt(0))
     $ms = New-Object IO.MemoryStream
-    do {
-      $n = [uint32](Await ($reader.LoadAsync([uint32]65536)) ([uint32]))
-      if ($n -gt 0) { $buf = New-Object byte[] $n; $reader.ReadBytes($buf); $ms.Write($buf, 0, $n) }
-    } while ($n -gt 0 -and $ms.Length -lt 8000000)
+    try {
+      # .NET's bridge from a Windows stream (PowerShell can't call the stream's own methods on the object it gets)
+      $in = [System.IO.WindowsRuntimeStreamExtensions]::AsStreamForRead([Windows.Storage.Streams.IInputStream]$ras)
+      $in.CopyTo($ms); $in.Dispose()
+    } catch {
+      # or a DataReader straight on it, read until it ends
+      $reader = New-Object Windows.Storage.Streams.DataReader([Windows.Storage.Streams.IInputStream]$ras)
+      do {
+        $n = [uint32](Await ($reader.LoadAsync([uint32]65536)) ([uint32]))
+        if ($n -gt 0) { $buf = New-Object byte[] $n; $reader.ReadBytes($buf); $ms.Write($buf, 0, $n) }
+      } while ($n -gt 0 -and $ms.Length -lt 8000000)
+      $reader.Dispose()
+    }
     if ($ms.Length -lt 64) { return "empty thumbnail ($($ms.Length) bytes)" }
     [IO.File]::WriteAllBytes($file, $ms.ToArray())
-    $reader.Dispose(); $ras.Dispose()
     return ''
   } catch { return "$($_.Exception.Message)" }
 }

@@ -97,6 +97,7 @@ function sanitize(raw) {
       d.settings.phoneCal = { side: pc.side, disp: { width: pc.disp.width, height: pc.disp.height }, top: pc.top, bottom: pc.bottom, a: pc.a, b: pc.b, at: Number(pc.at) || 0 };
     }
     if (typeof raw.settings.scrcpyVersion === 'string') { d.settings.scrcpyVersion = raw.settings.scrcpyVersion.slice(0, 20); d.settings.scrcpyVersionOf = String(raw.settings.scrcpyVersionOf || '').slice(0, 400); }
+    if (typeof raw.settings.phoneId === 'string' && /^[A-Za-z0-9]{4,32}$/.test(raw.settings.phoneId)) d.settings.phoneId = raw.settings.phoneId;
     if (typeof raw.settings.phoneAddr === 'string' && /^[0-9.]{7,15}:\d{1,5}$/.test(raw.settings.phoneAddr)) d.settings.phoneAddr = raw.settings.phoneAddr;
     if (typeof raw.settings.scrcpyPath === 'string') d.settings.scrcpyPath = raw.settings.scrcpyPath.slice(0, 1000);
     if (Number.isFinite(raw.settings.phoneAspect) && raw.settings.phoneAspect > 0.2 && raw.settings.phoneAspect < 1) d.settings.phoneAspect = raw.settings.phoneAspect;

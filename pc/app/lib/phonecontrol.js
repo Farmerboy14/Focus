@@ -113,7 +113,7 @@ function readDeviceMessages(buf) {
 
 function makePhoneControl(o) {
   // o: { scrcpy(): Promise<string|null>, serial(): Promise<{serial}|{error}>, adb(): Promise<string|null>, log, settings(), save() }
-  let shell = null, sock = null, state = 'off', starting = null, scid = '', version = '';
+  let shell = null, sock = null, state = 'off', starting = null, scid = '', version = '', using = '';
   const listeners = [], clipListeners = [];
   let inbox = Buffer.alloc(0);
 
@@ -142,6 +142,19 @@ function makePhoneControl(o) {
     if (o.save) o.save();
     return m[1];
   }
+
+  // Every 30s: is this still the device to be on? (Your phone back on Wi-Fi after being reached by cable, or a
+  // connection made to some other device before Focus knew which phone is yours.) If not, move over.
+  setInterval(async function () {
+    if (state !== 'live') return;
+    try {
+      const s = await o.serial();
+      if (s.error || !s.serial || s.serial === using || state !== 'live') return;
+      o.log('phone control: moving from ' + using + ' to ' + s.serial);
+      stop();
+      start();
+    } catch (e) { }
+  }, 30000).unref();
 
   function setState(s, why) {
     if (state === s) return;
@@ -213,6 +226,7 @@ function makePhoneControl(o) {
         so.on('close', function () { if (sock === so) { o.log('phone control: connection closed'); stop(); } });
         mouseOn = false; pending = null;          // the mouse is plugged in when the pointer first crosses over
         so.write(uhidCreate(ID_KEYBOARD, 'Focus keyboard', KEYBOARD_DESC));
+        using = serial;
         setState('live');
         o.log('phone control: ready (' + serial + ', scrcpy ' + version + ')');
         return true;
