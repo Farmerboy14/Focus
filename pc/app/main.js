@@ -900,10 +900,12 @@ function init() {
     }
   });
   // The YouTube Music player: what's playing on this PC or the phone beside it, on the desktop, in Focus and on the
-  // phone's home screen; and YouTube Music itself in a window of its own.
-  ytm = makeYTMusic({ electron: electron, log: log, settings: function () { return model.settings; }, save: function () { store.save(); }, icon: trayImage() });
+  // phone's home screen; its open buttons open your installed YouTube Music app.
+  ytm = makeYTMusic({ electron: electron, log: log, settings: function () { return model.settings; }, save: function () { store.save(); } });
+  const pcMedia = new PcMedia(log, USER_DIR);
+  pcMedia.on('meta', function (m) { if (m.sessions) ytm.seen(m.sessions); });
   music = makeMusic({
-    media: new PcMedia(log, USER_DIR), serial: phone.files.serial, run: makeAdbRun(phone.files.adb), nativeImage: nativeImage, log: log,
+    media: pcMedia, serial: phone.files.serial, run: makeAdbRun(phone.files.adb), nativeImage: nativeImage, log: log,
     live: function () { return !!(phoneControl && phoneControl.state() === 'live'); },
     onChange: function (v) {
       [mainWin].concat(desktop ? desktop.windows() : []).forEach(function (w) { if (w && !w.isDestroyed()) w.webContents.send('music', v); });

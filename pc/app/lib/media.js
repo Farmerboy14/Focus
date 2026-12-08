@@ -13,7 +13,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const MATCH = 'cinhimbnkkaeohfgghhklpknlkffjgod|youtube.?music|music\\.youtube|com\\.caleb\\.focus';
+// Chrome shortens the app id in its Windows name: Chrome._crx_cinhiknlkffjgod.UserData.Profile1
+const MATCH = 'cinhi(mbnkkaeohfgghhklp)?knlkffjgod|youtube.?music|music\\.youtube|com\\.caleb\\.focus';
 
 const SCRIPT = String.raw`
 param([string]$ArtDir, [string]$Match)

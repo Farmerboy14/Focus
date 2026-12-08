@@ -1,6 +1,6 @@
 {
-  "version": 38,
-  "name": "1.20",
+  "version": 39,
+  "name": "1.20.1",
   "minBootstrap": 1,
-  "notes": "YouTube Music player: what's playing on this PC or your phone, on the desktop and in Focus, with play, pause, skip and a seek bar. Open YouTube Music in its own Focus window from the desktop's Music button or the tray. Also fixes Settings stopping part way through the phone section."
+  "notes": "The music player now sees your installed YouTube Music app, and Open YouTube Music opens that app (Google doesn't allow signing in inside Focus)."
 }

@@ -6,7 +6,7 @@ const { EventEmitter } = require('events');
 const { test, run } = require('./harness');
 const { parseLine, SCRIPT, MATCH } = require('../app/lib/media');
 const { makeMusic, parsePhone, forPhone } = require('../app/lib/music');
-const { chromeAgent, allowedUrl } = require('../app/lib/ytmusic');
+const { findApp, makeYTMusic } = require('../app/lib/ytmusic');
 const { sanitize } = require('../app/lib/store');
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -21,7 +21,7 @@ test('the Windows helper\'s lines', () => {
 
 test('only YouTube Music counts: its installed app, a desktop app, or Focus\'s own window', () => {
   const re = new RegExp(MATCH);
-  ['Chrome._crx_cinhimbnkkaeohfgghhklpknlkffjgod', 'MSEdge._crx_cinhimbnkkaeohfgghhklpknlkffjgod', 'com.github.th-ch.youtube-music', 'com.caleb.focus.pc']
+  ['Chrome._crx_cinhiknlkffjgod.UserData.Profile1', 'Chrome._crx_cinhimbnkkaeohfgghhklpknlkffjgod', 'MSEdge._crx_cinhimbnkkaeohfgghhklpknlkffjgod', 'com.github.th-ch.youtube-music', 'com.caleb.focus.pc']
     .forEach((id) => assert.ok(re.test(id), id));
   ['Spotify.exe', 'Chrome', 'MSEdge', 'Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic'].forEach((id) => assert.ok(!re.test(id), id));
 });
@@ -110,16 +110,18 @@ test('an older Focus on the phone: noticed, and asked again only now and then', 
   assert.ok(!t.calls.some((c) => /--method pc/.test(c.args)), 'nothing sent to a phone that can\'t take it');
 });
 
-test('the YouTube Music window: a plain Chrome agent, and only YouTube and Google inside it', () => {
-  assert.strictEqual(chromeAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) focus-pc/1.19.1 Chrome/142.0.7444.59 Electron/45.0.0 Safari/537.36'),
-    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.7444.59 Safari/537.36');
-  ['https://music.youtube.com/watch?v=1', 'https://accounts.google.com/signin', 'https://www.youtube.com/', 'https://consent.youtube.com/x'].forEach((u) => assert.ok(allowedUrl(u), u));
-  ['http://music.youtube.com/', 'https://evil-youtube.com/', 'https://youtube.com.evil.net/', 'https://example.com', 'file:///C:/x', 'javascript:alert(1)'].forEach((u) => assert.ok(!allowedUrl(u), u));
-});
-
-test('the YouTube Music window\'s size and place are remembered (and nonsense dropped)', () => {
-  assert.deepStrictEqual(sanitize({ settings: { ytmBounds: { x: 10, y: 20, width: 1200, height: 800 } } }).settings.ytmBounds, { x: 10, y: 20, width: 1200, height: 800 });
-  assert.strictEqual(sanitize({ settings: { ytmBounds: { x: 0, y: 0, width: 50, height: 50 } } }).settings.ytmBounds, undefined);
+test('Open YouTube Music: your installed app, once Windows has shown its name', () => {
+  assert.strictEqual(findApp(['Spotify.exe', 'Chrome._crx_cinhiknlkffjgod.UserData.Profile1']), 'Chrome._crx_cinhiknlkffjgod.UserData.Profile1');
+  assert.strictEqual(findApp(['Chrome._crx_otherappid.UserData.Profile1', 'com.caleb.focus.pc']), '');
+  assert.strictEqual(findApp(['Chrome._crx_cinhiknlkffjgod & calc.exe']), '', 'only a plain app name');
+  const settings = {}, opened = [];
+  const y = makeYTMusic({ electron: { shell: { openExternal: (u) => opened.push(u) } }, log: () => {}, settings: () => settings, save: () => {} });
+  assert.strictEqual(y.open(), 'browser', 'not seen yet: the website');
+  assert.deepStrictEqual(opened, ['https://music.youtube.com/']);
+  y.seen(['Chrome._crx_cinhiknlkffjgod.UserData.Profile1']);
+  assert.strictEqual(settings.ytmApp, 'Chrome._crx_cinhiknlkffjgod.UserData.Profile1');
+  assert.strictEqual(sanitize({ settings: { ytmApp: settings.ytmApp } }).settings.ytmApp, settings.ytmApp, 'remembered');
+  assert.strictEqual(sanitize({ settings: { ytmApp: 'x" & del *' } }).settings.ytmApp, undefined);
 });
 
 run();

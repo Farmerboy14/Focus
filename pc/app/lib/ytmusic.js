@@ -1,63 +1,42 @@
 'use strict';
-// YouTube Music in a window of its own, inside Focus: signed in once (kept in its own private session), it plays on
-// when the window is closed, and the player on the desktop and the phone controls it like any YouTube Music.
-// The page gets nothing of Focus's (no preload); links that leave YouTube and Google open in the browser.
+// "Open YouTube Music": your own installed YouTube Music app (signed in already), found from the name Windows gives
+// its media session (media.js reports them; music.js remembers it). Until Focus has seen it play, it opens
+// music.youtube.com in your browser instead. (Signing in to Google inside a Focus window isn't possible: Google
+// refuses sign-ins from embedded browsers.)
+const { spawn } = require('child_process');
 
 const HOME = 'https://music.youtube.com/';
-const ALLOWED = /(^|\.)(youtube\.com|google\.com|gstatic\.com|googleusercontent\.com|ggpht\.com|ytimg\.com|googlevideo\.com|youtu\.be)$/i;
+// Chrome's (or Edge's) name for an installed YouTube Music, e.g. Chrome._crx_cinhiknlkffjgod.UserData.Profile1
+const APP = /^(Chrome|MSEdge|Chromium|Brave)[\w.-]*_crx_cinhi(mbnkkaeohfgghhklp)?knlkffjgod[\w.!-]*$/;
 
-/** A plain Chrome user agent: Google won't sign in a browser that says it's Electron. */
-function chromeAgent(ua) {
-  return String(ua || '').replace(/\s(Electron|Focus|focus-pc)\/[^\s]+/g, '').replace(/\s+/g, ' ').trim();
-}
-function allowedUrl(u) {
-  try { const x = new URL(u); return x.protocol === 'https:' && ALLOWED.test(x.hostname); } catch (e) { return false; }
-}
+/** The installed YouTube Music among Windows' media sessions, or ''. */
+function findApp(ids) { return (ids || []).filter(function (id) { return APP.test(String(id)); })[0] || ''; }
 
 function makeYTMusic(o) {
-  // o: { electron, log, settings(), save(), icon }
-  const { BrowserWindow, session, shell, app } = o.electron;
-  let win = null, quitting = false;
+  // o: { electron, log, settings(), save() }
+  const { shell } = o.electron;
 
-  function bounds() {
-    const b = o.settings().ytmBounds;
-    return b && b.width >= 400 && b.height >= 300 ? b : { width: 1180, height: 780 };
+  /** Remembers the installed app's name when Windows reports it. */
+  function seen(ids) {
+    const id = findApp(ids);
+    if (id && o.settings().ytmApp !== id) { o.settings().ytmApp = id; o.save(); o.log('youtube music: the installed app is ' + id); }
   }
 
   function open() {
-    if (win && !win.isDestroyed()) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); return; }
-    const ses = session.fromPartition('persist:ytmusic');
-    ses.setUserAgent(chromeAgent(ses.getUserAgent()));
-    ses.setPermissionRequestHandler(function (wc, perm, cb) { cb(perm === 'fullscreen' || perm === 'clipboard-sanitized-write'); });
-    win = new BrowserWindow(Object.assign(bounds(), {
-      title: 'YouTube Music', backgroundColor: '#030303', autoHideMenuBar: true, show: false, icon: o.icon,
-      webPreferences: { session: ses, contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, backgroundThrottling: false }
-    }));
-    win.removeMenu();
-    const wc = win.webContents;
-    wc.setWindowOpenHandler(function (d) {
-      if (allowedUrl(d.url)) { wc.loadURL(d.url); return { action: 'deny' }; }
-      if (/^https?:/i.test(d.url)) shell.openExternal(d.url);
-      return { action: 'deny' };
-    });
-    wc.on('will-navigate', function (e, url) {
-      if (allowedUrl(url)) return;
-      e.preventDefault();
-      if (/^https?:/i.test(url)) shell.openExternal(url);
-    });
-    win.once('ready-to-show', function () { win.show(); });
-    win.on('close', function (e) {
-      // keep playing in the background; quitting Focus closes it for real
-      try { o.settings().ytmBounds = win.getNormalBounds(); o.save(); } catch (er) { }
-      if (!quitting) { e.preventDefault(); win.hide(); }
-    });
-    win.on('closed', function () { win = null; });
-    win.loadURL(HOME).catch(function (e) { o.log('youtube music: ' + e.message); });
+    const id = o.settings().ytmApp;
+    if (process.platform === 'win32' && id && APP.test(id)) {
+      try {
+        const c = spawn('explorer.exe', ['shell:AppsFolder\\' + id], { windowsHide: true, detached: true, stdio: 'ignore' });
+        c.on('error', function () { shell.openExternal(HOME); });
+        c.unref();
+        return 'app';
+      } catch (e) { }
+    }
+    shell.openExternal(HOME);
+    return 'browser';
   }
 
-  app.on('before-quit', function () { quitting = true; });
-
-  return { open: open, isOpen: function () { return !!(win && !win.isDestroyed()); } };
+  return { open: open, seen: seen };
 }
 
-module.exports = { makeYTMusic, chromeAgent, allowedUrl };
+module.exports = { makeYTMusic, findApp, APP, HOME };
