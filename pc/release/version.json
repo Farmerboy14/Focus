@@ -1,6 +1,6 @@
 {
-  "version": 37,
-  "name": "1.19.1",
+  "version": 38,
+  "name": "1.20",
   "minBootstrap": 1,
-  "notes": "Fixes copying pictures and files between the phone and the PC (and text from the PC to the phone, and Ctrl+Alt+P): Focus now uses Windows' own clipboard for them."
+  "notes": "YouTube Music player: what's playing on this PC or your phone, on the desktop and in Focus, with play, pause, skip and a seek bar. Open YouTube Music in its own Focus window from the desktop's Music button or the tray. Also fixes Settings stopping part way through the phone section."
 }

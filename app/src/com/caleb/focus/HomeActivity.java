@@ -33,6 +33,7 @@ public class HomeActivity extends Activity {
     private LinearLayout dock;
     private int builtAccent;
     private TextView action;
+    private MusicCard music;
     private String shownKey = "";
     private long undoUntil;
 
@@ -157,6 +158,12 @@ public class HomeActivity extends Activity {
 
         col.addView(Ui.space(this));
 
+        // what's playing on YouTube Music, here or on the PC
+        music = new MusicCard(this);
+        col.addView(music, Ui.lp(Ui.MATCH, Ui.WRAP));
+        LinearLayout.LayoutParams mlp = (LinearLayout.LayoutParams) music.getLayoutParams();
+        mlp.bottomMargin = Ui.dp(this, 12);
+
         action = Ui.goldButton(this, "");
         col.addView(action, Ui.lp(Ui.MATCH, Ui.WRAP));
 
@@ -217,11 +224,13 @@ public class HomeActivity extends Activity {
         });
         h.removeCallbacks(refresh);
         h.postDelayed(refresh, 30_000);
+        if (music != null) music.start();
     }
 
     @Override
     protected void onPause() {
         h.removeCallbacks(refresh);
+        if (music != null) music.stop();
         super.onPause();
     }
 

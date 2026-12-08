@@ -44,6 +44,13 @@ function backend(T) {
       case 'sched:set': model.sched = S.normalize({ v: 2, days: Object.assign({}, model.sched.days, arg.days || {}), names: arg.names || model.sched.names, editedAt: T }, model.sched); return snap();
       case 'pc:set': model.pc = arg; return snap();
       case 'bible:text': return KJV;
+      case 'music:get': {
+        const art = 'data:image/jpeg;base64,' + fs.readFileSync(path.join(__dirname, '..', 'app', 'res', 'img', 'desk_dawn.jpg')).toString('base64');
+        if (process.env.MUSIC === 'none') return { pc: null, phone: null, phoneAllowed: false, phoneApp: true };
+        return { pc: { device: 'pc', title: 'Way Maker', artist: 'Leeland', album: 'Better Word', playing: true, position: 83000, duration: 301000, at: Date.now(), art: art },
+          phone: process.env.MUSIC === 'both' ? { device: 'phone', title: 'Goodness of God', artist: 'Bethel Music', album: 'Victory', playing: false, position: 20000, duration: 296000, at: Date.now(), art: '' } : null,
+          phoneAllowed: true, phoneApp: true };
+      }
       case 'theme:photo': return process.env.WALL ? 'data:image/jpeg;base64,' + fs.readFileSync(process.env.WALL).toString('base64') : '';
       case 'desk:image': return 'data:' + (/png$/.test(arg) ? 'image/png' : 'image/jpeg') + ';base64,' + fs.readFileSync(path.join(__dirname, '..', 'app', 'res', 'img', arg)).toString('base64');
       case 'journal:unlock': return { entries: journal };
@@ -79,7 +86,7 @@ async function shot(page, name) {
     if (lastCtx) await lastCtx.close().catch(function () { });
     const ctx = lastCtx = await browser.newContext({ viewport: size, deviceScaleFactor: size.width <= 300 ? 2 : 1 });
     const page = await ctx.newPage();
-    page.on('pageerror', (e) => errors.push(file + ': ' + e.message));
+    page.on('pageerror', (e) => errors.push(file + ': ' + (e.stack || e.message).split('\n').slice(0, 3).join(' | ')));
     page.on('console', (m) => { if (m.type() === 'error') errors.push(file + ' console: ' + m.text()); });
     await page.exposeFunction('__invoke', backend(T));
     await page.clock.setFixedTime(T);

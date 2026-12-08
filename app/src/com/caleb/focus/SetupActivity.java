@@ -92,6 +92,17 @@ public class SetupActivity extends Activity {
             @Override public void run() { startActivity(new Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)); }
         });
 
+        step("5", "Let Focus see what's playing", "For the music player on your home screen and your PC. Find Focus in the list and allow it. Android calls this notification access; Focus only uses it to see and control YouTube Music.", Music.get(this).allowed(), new Runnable() {
+            @Override public void run() {
+                Intent i;
+                if (android.os.Build.VERSION.SDK_INT >= 30) {
+                    i = new Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS);
+                    i.putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, new android.content.ComponentName(SetupActivity.this, MediaListener.class).flattenToString());
+                } else i = new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS);
+                try { startActivity(i); } catch (Throwable t) { startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)); }
+            }
+        });
+
         list.addView(Ui.label(this, "Good to know"), Ui.lp(Ui.WRAP, Ui.WRAP, Ui.dp(this, 22)));
         TextView n = Ui.text(this, "Settings always stays open, so you can never lock yourself out. To pause Focus, turn off app blocking in Accessibility.\n\nRejoiceify is allowed during Time with God once it's installed.", 13, Ui.MUTED, Ui.SORA);
         n.setLineSpacing(0, 1.35f);

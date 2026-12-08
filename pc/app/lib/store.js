@@ -91,6 +91,10 @@ function sanitize(raw) {
       }).filter(Boolean);
       if (sc.length) d.settings.screenCal = sc;
     }
+    const yb = raw.settings.ytmBounds;
+    if (yb && ['x', 'y', 'width', 'height'].every(function (k) { return Number.isFinite(yb[k]); }) && yb.width >= 400 && yb.height >= 300) {
+      d.settings.ytmBounds = { x: yb.x, y: yb.y, width: yb.width, height: yb.height };
+    }
     const pc = raw.settings.phoneCal;
     if (pc && (pc.side === 'left' || pc.side === 'right') && pc.disp && [pc.disp.width, pc.disp.height, pc.top, pc.bottom, pc.a, pc.b].every(Number.isFinite) && pc.a > 0 && pc.bottom > pc.top) {
       d.settings.phoneCal = { side: pc.side, disp: { width: pc.disp.width, height: pc.disp.height }, top: pc.top, bottom: pc.bottom, a: pc.a, b: pc.b, at: Number(pc.at) || 0 };

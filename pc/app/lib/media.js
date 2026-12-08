@@ -1,0 +1,215 @@
+'use strict';
+// What YouTube Music is playing on this PC, and its controls, through Windows' own "now playing" sessions (the
+// ones behind the media controls on the volume pop-up). A small PowerShell helper stays running:
+//   it writes a JSON line whenever the song, play/pause or position changes:
+//     {"title","artist","album","playing","position","duration","app","art":"<file>"|""}  or  {"none":true}
+//   and once in a while {"sessions":[<every app with a session>]} so the log shows what it can see;
+//   it takes commands on its input: toggle, play, pause, next, prev, seek <ms>.
+// Only YouTube Music counts: its installed app (Chrome or Edge, app id cinhimbnkkaeohfgghhklpknlkffjgod), a
+// desktop YouTube Music app, or Focus's own YouTube Music window.
+const { spawn } = require('child_process');
+const { EventEmitter } = require('events');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const MATCH = 'cinhimbnkkaeohfgghhklpknlkffjgod|youtube.?music|music\\.youtube|com\\.caleb\\.focus';
+
+const SCRIPT = String.raw`
+param([string]$ArtDir, [string]$Match)
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+function Say([string]$s) { [Console]::Out.WriteLine($s); [Console]::Out.Flush() }
+
+# WinRT's async calls, waited on from PowerShell
+$asTaskOp = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
+  $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation${'`'}1' })[0]
+function Await($op, [Type]$t) {
+  $task = $asTaskOp.MakeGenericMethod($t).Invoke($null, @($op))
+  if ($task.Wait(5000)) { return $task.Result }
+  return $null
+}
+
+[void][Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType = WindowsRuntime]
+[void][Windows.Storage.Streams.IRandomAccessStreamWithContentType, Windows.Storage.Streams, ContentType = WindowsRuntime]
+$Mgr = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]
+$Props = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties]
+$Stream = [Windows.Storage.Streams.IRandomAccessStreamWithContentType]
+$mgr = Await ($Mgr::RequestAsync()) $Mgr
+if (-not $mgr) { Say '{"error":"no media sessions"}'; exit 2 }
+
+function Pick {
+  foreach ($s in $mgr.GetSessions()) { if ($s.SourceAppUserModelId -match $Match) { return $s } }
+  return $null
+}
+
+function SaveArt($props, [string]$file) {
+  try {
+    if (-not $props.Thumbnail) { return $false }
+    $ras = Await ($props.Thumbnail.OpenReadAsync()) $Stream
+    if (-not $ras) { return $false }
+    $in = [System.IO.WindowsRuntimeStreamExtensions]::AsStreamForRead($ras.GetInputStreamAt(0))
+    $out = [IO.File]::Create($file)
+    try { $in.CopyTo($out) } finally { $out.Close(); $in.Close() }
+    return $true
+  } catch { return $false }
+}
+
+function Act([string]$line) {
+  $s = Pick
+  if (-not $s) { return }
+  if ($line -eq 'toggle') { [void](Await ($s.TryTogglePlayPauseAsync()) ([bool])) }
+  elseif ($line -eq 'play') { [void](Await ($s.TryPlayAsync()) ([bool])) }
+  elseif ($line -eq 'pause') { [void](Await ($s.TryPauseAsync()) ([bool])) }
+  elseif ($line -eq 'next') { [void](Await ($s.TrySkipNextAsync()) ([bool])) }
+  elseif ($line -eq 'prev') { [void](Await ($s.TrySkipPreviousAsync()) ([bool])) }
+  elseif ($line -match '^seek (\d+)$') { [void](Await ($s.TryChangePlaybackPositionAsync([long]$matches[1] * 10000)) ([bool])) }
+}
+
+# Commands come in on stdin, read in the background (Console.In would block the loop).
+$reader = New-Object IO.StreamReader([Console]::OpenStandardInput())
+$pending = $reader.ReadLineAsync()
+$lastOut = ''; $lastSong = ''; $lastList = ''; $artNo = 0; $art = ''; $tick = 0
+
+while ($true) {
+  while ($pending.IsCompleted) {
+    $line = $pending.Result
+    if ($line -eq $null) { exit 0 }
+    $pending = $reader.ReadLineAsync()
+    try { Act $line.Trim() } catch { }
+  }
+  try {
+    if ($tick % 20 -eq 0) {
+      $ids = @($mgr.GetSessions() | ForEach-Object { $_.SourceAppUserModelId })
+      $list = ($ids -join '|')
+      if ($list -ne $lastList) { $lastList = $list; Say (@{ sessions = $ids } | ConvertTo-Json -Compress) }
+    }
+    $s = Pick
+    if (-not $s) { $o = '{"none":true}' }
+    else {
+      $p = Await ($s.TryGetMediaPropertiesAsync()) $Props
+      $info = $s.GetPlaybackInfo()
+      $tl = $s.GetTimelineProperties()
+      $playing = ([int]$info.PlaybackStatus -eq 4)
+      $pos = $tl.Position.TotalMilliseconds
+      if ($playing -and $tl.LastUpdatedTime.Year -gt 2000) { $pos += ([DateTimeOffset]::Now - $tl.LastUpdatedTime).TotalMilliseconds }
+      $dur = $tl.EndTime.TotalMilliseconds
+      $song = "$($p.Title)|$($p.Artist)|$($p.AlbumTitle)"
+      if ($song -ne $lastSong) {
+        $lastSong = $song; $artNo++
+        $f = Join-Path $ArtDir ('pc-art-' + $artNo + '.img')
+        $art = ''
+        if (SaveArt $p $f) { $art = $f }
+        Get-ChildItem $ArtDir -Filter 'pc-art-*.img' | Where-Object { $_.FullName -ne $art } | Remove-Item -ErrorAction SilentlyContinue
+      }
+      $o = (@{ title = "$($p.Title)"; artist = "$($p.Artist)"; album = "$($p.AlbumTitle)"; playing = $playing;
+               position = [long][Math]::Max(0, $pos); duration = [long][Math]::Max(0, $dur);
+               app = "$($s.SourceAppUserModelId)"; art = $art } | ConvertTo-Json -Compress)
+    }
+    # the position moves every second while playing; say so at most once a second
+    if ($o -ne $lastOut) { $lastOut = $o; Say $o }
+  } catch { Say ('{"error":' + (ConvertTo-Json "$($_.Exception.Message)") + '}') ; Start-Sleep -Seconds 2 }
+  $tick++
+  Start-Sleep -Milliseconds 500
+}
+`;
+
+function scriptFile(dir) {
+  const d = dir || os.tmpdir();
+  fs.mkdirSync(d, { recursive: true });
+  const f = path.join(d, 'focus-media.ps1');
+  const body = '﻿' + SCRIPT;
+  let same = false;
+  try { same = fs.readFileSync(f, 'utf8') === body; } catch (e) { }
+  if (!same) fs.writeFileSync(f, body, 'utf8');
+  return f;
+}
+
+/** Turns one of the helper's lines into what the player shows (null: not a playback line). */
+function parseLine(line) {
+  let j;
+  try { j = JSON.parse(line); } catch (e) { return null; }
+  if (!j || typeof j !== 'object') return null;
+  if (j.sessions || j.error) return { meta: j };
+  if (j.none) return { now: null };
+  if (!j.title) return { now: null };
+  return {
+    now: {
+      device: 'pc', title: String(j.title), artist: String(j.artist || ''), album: String(j.album || ''), playing: !!j.playing,
+      position: Math.max(0, Number(j.position) || 0), duration: Math.max(0, Number(j.duration) || 0), app: String(j.app || ''),
+      artFile: String(j.art || ''), at: Date.now()
+    }
+  };
+}
+
+/** The helper, kept running (restarted if it stops). Events: 'now' (state or null), 'meta' (sessions / errors). */
+class PcMedia extends EventEmitter {
+  constructor(log, dir) {
+    super();
+    this.log = log || function () { };
+    this.dir = dir;
+    this.artDir = path.join(dir || os.tmpdir(), 'music-art');
+    this.child = null;
+    this.on_ = false;
+    this.buf = '';
+    this.fails = 0;
+  }
+  start() {
+    if (process.platform !== 'win32' || this.on_) return;
+    this.on_ = true;
+    this._spawn();
+  }
+  stop() {
+    this.on_ = false;
+    clearTimeout(this.again);
+    const c = this.child;
+    this.child = null;
+    if (c) { try { c.stdin.end(); } catch (e) { } setTimeout(function () { try { c.kill(); } catch (e) { } }, 800); }
+  }
+  /** toggle, play, pause, next, prev, or seek:<ms> */
+  do(cmd) {
+    const m = /^seek:(\d+)$/.exec(cmd);
+    const line = m ? 'seek ' + m[1] : (['toggle', 'play', 'pause', 'next', 'prev'].indexOf(cmd) >= 0 ? cmd : null);
+    if (line && this.child) { try { this.child.stdin.write(line + '\n'); } catch (e) { } }
+  }
+  _spawn() {
+    if (!this.on_) return;
+    fs.mkdirSync(this.artDir, { recursive: true });
+    let c;
+    try {
+      c = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', scriptFile(this.dir), this.artDir, MATCH], { windowsHide: true });
+    } catch (e) { this.log('music: couldn\'t start the helper: ' + e.message); return; }
+    this.child = c;
+    this.buf = '';
+    const started = Date.now();
+    c.stdout.on('data', (d) => {
+      this.buf += d;
+      let i;
+      while ((i = this.buf.indexOf('\n')) >= 0) {
+        const line = this.buf.slice(0, i).trim();
+        this.buf = this.buf.slice(i + 1);
+        if (!line) continue;
+        const r = parseLine(line);
+        if (!r) continue;
+        if (r.meta) { this.emit('meta', r.meta); continue; }
+        this.fails = 0;
+        this.emit('now', r.now);
+      }
+    });
+    let err = '';
+    c.stderr.on('data', (d) => { err = (err + d).slice(-600); });
+    c.on('error', () => { });
+    c.on('exit', (code) => {
+      if (this.child !== c) return;
+      this.child = null;
+      this.emit('now', null);
+      if (!this.on_) return;
+      this.fails++;
+      if (Date.now() - started < 10000) this.log('music: helper stopped (' + code + ') ' + err.trim().split('\n').slice(-2).join(' '));
+      this.again = setTimeout(() => this._spawn(), Math.min(120000, 3000 * this.fails * this.fails));
+    });
+  }
+}
+
+module.exports = { PcMedia, parseLine, scriptFile, SCRIPT, MATCH };

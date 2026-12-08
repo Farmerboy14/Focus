@@ -113,7 +113,8 @@
   function renderLater(t) {
     const box = $('later');
     box.textContent = '';
-    const list = S.upcoming(st.sched, t, 5);
+    // fewer while the music player is showing, so everything still fits
+    const list = S.upcoming(st.sched, t, document.body.classList.contains('music-on') ? 3 : 5);
     const today = new Date(t).toDateString();
     let lastDay = today;
     list.forEach(function (s) {
@@ -163,5 +164,6 @@
     render();
   }).catch(function () { bibleDone = true; if (st) render(); });
   // A sleeping PC skips timers; catch up when it wakes.
+  window.addEventListener('focus-music', function () { if (st) render(); });   // the player came or went: room for more or fewer
   document.addEventListener('visibilitychange', function () { if (!document.hidden) { render(); schedule(); } });
 })();

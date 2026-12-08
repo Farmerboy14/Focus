@@ -1,6 +1,6 @@
 {
-  "code": 22,
-  "name": "1.8",
-  "notes": "Copy a picture or file on your PC and paste it on your phone (and the other way round), when your phone is beside the PC.",
+  "code": 23,
+  "name": "1.9",
+  "notes": "A music player for YouTube Music on your home screen: what's playing on your phone or your PC, with play, pause and skip. Turn on Setup step 5 to let Focus see your phone's music.",
   "apk": "https://raw.githubusercontent.com/Farmerboy14/focus/main/release/Focus.apk"
 }

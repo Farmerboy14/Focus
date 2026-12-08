@@ -21,6 +21,10 @@ const { makePhoneControl } = require('./lib/phonecontrol');
 const { PhoneMouse } = require('./lib/phonemouse');
 const { makePhoneBridge } = require('./lib/phonebridge');
 const { makeCalibrate } = require('./lib/calibrate');
+const { PcMedia } = require('./lib/media');
+const { makeMusic } = require('./lib/music');
+const { makeYTMusic } = require('./lib/ytmusic');
+const { makeAdbRun } = require('./lib/adbrun');
 const { DeskInput } = require('./lib/deskinput');
 const { makeClouds } = require('./lib/clouds');
 const { makeFlights } = require('./lib/flights');
@@ -48,7 +52,7 @@ function ui(name) { return path.join(APP_DIR, 'ui', name); }
 const PRELOAD = path.join(APP_DIR, 'preload.js');
 
 let store, model, link, watcher, server, updater, tray, desktop, phone, clouds, flights, earthMaps;
-let mainWin = null, widgetWin = null, notnowWin = null, phoneBridge = null, calib = null;
+let mainWin = null, widgetWin = null, notnowWin = null, phoneBridge = null, calib = null, music = null, ytm = null;
 let quitting = false;
 let lastFg = null;
 let notnowShowing = null;     // { exe, hwnd, at }
@@ -480,6 +484,7 @@ function updateTray(snap) {
     { label: 'Open Focus', click: function () { showMain('home'); } },
     { label: widgetWin ? 'Hide widget' : 'Show widget', click: function () { model.settings.showWidget = !widgetWin; store.save(); setWidget(model.settings.showWidget); broadcast(); } },
     { label: 'Send clipboard to phone', accelerator: 'Ctrl+Alt+P', click: sendClipboard },
+    { label: 'YouTube Music', click: function () { if (ytm) ytm.open(); } },
     { label: 'Time with God', click: function () { showMain('god'); } },
     { type: 'separator' },
     snap.paused
@@ -577,6 +582,7 @@ async function checkForUpdates(manual) {
 
 function restartNow(hidden) {
   quitting = true;
+  try { music && music.stop(); } catch (e) { }
   try { phoneBridge && phoneBridge.stop(); } catch (e) { }
   try { phone && phone.quit(); } catch (e) { }
   try { desktop && desktop.quit(); } catch (e) { }
@@ -597,6 +603,7 @@ function restartWhenIdle() {
 
 function quit() {
   quitting = true;
+  try { music && music.stop(); } catch (e) { }
   try { phoneBridge && phoneBridge.stop(); } catch (e) { }
   try { phone && phone.quit(); } catch (e) { }
   try { desktop && desktop.quit(); } catch (e) { }
@@ -763,10 +770,14 @@ function setupIpc() {
     if (r.ok && mainWin && !mainWin.isDestroyed()) mainWin.hide();
     return r;
   });
+  handle('music:get', function () { return music ? music.view() : null; });
+  handle('music:do', function (a) { return music ? music.control(a) : false; });
+  handle('music:open', function () { if (ytm) ytm.open(); return true; });
   handle('calib:forget', function () { if (calib) calib.forget(); broadcast(); return true; });
   handle('desk:action', function (a) {
     a = a || {};
     if (a.what === 'phone') { if (phone) phone.open(); }
+    else if (a.what === 'music') { if (ytm) ytm.open(); }
     else if (a.what === 'bible') showMain('bible', { book: Math.max(0, Math.min(65, a.book | 0)), chapter: Math.max(1, a.chapter | 0) });
     else showMain(['god', 'today', 'home'].indexOf(a.what) >= 0 ? a.what : 'home');
     return true;
@@ -888,6 +899,17 @@ function init() {
       broadcast();
     }
   });
+  // The YouTube Music player: what's playing on this PC or the phone beside it, on the desktop, in Focus and on the
+  // phone's home screen; and YouTube Music itself in a window of its own.
+  ytm = makeYTMusic({ electron: electron, log: log, settings: function () { return model.settings; }, save: function () { store.save(); }, icon: trayImage() });
+  music = makeMusic({
+    media: new PcMedia(log, USER_DIR), serial: phone.files.serial, run: makeAdbRun(phone.files.adb), nativeImage: nativeImage, log: log,
+    live: function () { return !!(phoneControl && phoneControl.state() === 'live'); },
+    onChange: function (v) {
+      [mainWin].concat(desktop ? desktop.windows() : []).forEach(function (w) { if (w && !w.isDestroyed()) w.webContents.send('music', v); });
+    }
+  });
+  music.start();
   ['display-added', 'display-removed', 'display-metrics-changed'].forEach(function (ev) {
     screen.on(ev, safe(function () { desktop.displaysChanged(); }));
   });
