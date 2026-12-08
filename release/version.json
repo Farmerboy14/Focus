@@ -1,6 +1,6 @@
 {
-  "code": 23,
-  "name": "1.9",
-  "notes": "A music player for YouTube Music on your home screen: what's playing on your phone or your PC, with play, pause and skip. Turn on Setup step 5 to let Focus see your phone's music.",
+  "code": 24,
+  "name": "1.9.1",
+  "notes": "Music player: no more blink when a song changes, and the PC's album covers show.",
   "apk": "https://raw.githubusercontent.com/Farmerboy14/focus/main/release/Focus.apk"
 }

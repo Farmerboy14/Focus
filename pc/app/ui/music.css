@@ -1,7 +1,8 @@
 /* The YouTube Music player card (music.js): on the desktop layer and in the main window. Sized in rem, so it
    follows each page's scale; colours from the wallpaper accent (--ice-rgb). */
-.mu { padding: .75rem 1rem .75rem .75rem; border-radius: 1.3rem; color: #fff; text-shadow: none; container-type: inline-size; }
-.mu .mu-in { display: grid; grid-template-columns: 4rem minmax(0, 1fr) auto; align-items: center; gap: 1rem; }
+.mu { padding: .75rem 1rem .75rem .75rem; border-radius: 1.3rem; color: #fff; text-shadow: none; container-type: inline-size; position: relative; overflow: hidden; flex-shrink: 0; }
+.mu .mu-viz { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 100%; pointer-events: none; }
+.mu .mu-in { position: relative; display: grid; grid-template-columns: 4rem minmax(0, 1fr) auto; align-items: center; gap: 1rem; }
 .mu.hidden { display: none; }
 .mu .mu-art { width: 4rem; height: 4rem; border-radius: .8rem; background: rgba(255, 255, 255, .08) center / cover no-repeat; position: relative; overflow: hidden; }
 .mu .mu-art.none::after { content: ''; position: absolute; inset: 1.15rem; background: rgba(255, 255, 255, .5);

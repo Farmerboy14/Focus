@@ -34,6 +34,7 @@ function Await($op, [Type]$t) {
 
 [void][Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType = WindowsRuntime]
 [void][Windows.Storage.Streams.IRandomAccessStreamWithContentType, Windows.Storage.Streams, ContentType = WindowsRuntime]
+[void][Windows.Storage.Streams.DataReader, Windows.Storage.Streams, ContentType = WindowsRuntime]
 $Mgr = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]
 $Props = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties]
 $Stream = [Windows.Storage.Streams.IRandomAccessStreamWithContentType]
@@ -46,15 +47,21 @@ function Pick {
 }
 
 function SaveArt($props, [string]$file) {
+  # Windows' artwork stream, read through a DataReader (the plain WinRT way; no .NET stream bridging)
+  if (-not $props -or -not $props.Thumbnail) { return 'no thumbnail yet' }
   try {
-    if (-not $props.Thumbnail) { return $false }
     $ras = Await ($props.Thumbnail.OpenReadAsync()) $Stream
-    if (-not $ras) { return $false }
-    $in = [System.IO.WindowsRuntimeStreamExtensions]::AsStreamForRead($ras.GetInputStreamAt(0))
-    $out = [IO.File]::Create($file)
-    try { $in.CopyTo($out) } finally { $out.Close(); $in.Close() }
-    return $true
-  } catch { return $false }
+    if (-not $ras) { return 'could not open the thumbnail' }
+    $size = [uint32]$ras.Size
+    if ($size -le 0) { return 'empty thumbnail' }
+    $reader = New-Object Windows.Storage.Streams.DataReader($ras.GetInputStreamAt(0))
+    [void](Await ($reader.LoadAsync($size)) ([uint32]))
+    $bytes = New-Object byte[] $size
+    $reader.ReadBytes($bytes)
+    [IO.File]::WriteAllBytes($file, $bytes)
+    $reader.Dispose(); $ras.Dispose()
+    return ''
+  } catch { return "$($_.Exception.Message)" }
 }
 
 function Act([string]$line) {
@@ -71,7 +78,7 @@ function Act([string]$line) {
 # Commands come in on stdin, read in the background (Console.In would block the loop).
 $reader = New-Object IO.StreamReader([Console]::OpenStandardInput())
 $pending = $reader.ReadLineAsync()
-$lastOut = ''; $lastSong = ''; $lastList = ''; $artNo = 0; $art = ''; $tick = 0
+$lastOut = ''; $lastSong = ''; $lastList = ''; $artNo = 0; $art = ''; $artTries = 0; $tick = 0
 
 while ($true) {
   while ($pending.IsCompleted) {
@@ -97,12 +104,16 @@ while ($true) {
       if ($playing -and $tl.LastUpdatedTime.Year -gt 2000) { $pos += ([DateTimeOffset]::Now - $tl.LastUpdatedTime).TotalMilliseconds }
       $dur = $tl.EndTime.TotalMilliseconds
       $song = "$($p.Title)|$($p.Artist)|$($p.AlbumTitle)"
-      if ($song -ne $lastSong) {
-        $lastSong = $song; $artNo++
+      if ($song -ne $lastSong) { $lastSong = $song; $art = ''; $artTries = 0; $artNo++ }
+      # the cover often arrives a moment after the title: keep trying for about 8 seconds
+      if ($art -eq '' -and $artTries -lt 16 -and $p.Title) {
+        $artTries++
         $f = Join-Path $ArtDir ('pc-art-' + $artNo + '.img')
-        $art = ''
-        if (SaveArt $p $f) { $art = $f }
-        Get-ChildItem $ArtDir -Filter 'pc-art-*.img' | Where-Object { $_.FullName -ne $art } | Remove-Item -ErrorAction SilentlyContinue
+        $why = SaveArt $p $f
+        if ($why -eq '') {
+          $art = $f
+          Get-ChildItem $ArtDir -Filter 'pc-art-*.img' | Where-Object { $_.FullName -ne $art } | Remove-Item -ErrorAction SilentlyContinue
+        } elseif ($artTries -eq 16) { Say (@{ artError = $why } | ConvertTo-Json -Compress) }
       }
       $o = (@{ title = "$($p.Title)"; artist = "$($p.Artist)"; album = "$($p.AlbumTitle)"; playing = $playing;
                position = [long][Math]::Max(0, $pos); duration = [long][Math]::Max(0, $dur);
@@ -132,7 +143,7 @@ function parseLine(line) {
   let j;
   try { j = JSON.parse(line); } catch (e) { return null; }
   if (!j || typeof j !== 'object') return null;
-  if (j.sessions || j.error) return { meta: j };
+  if (j.sessions || j.error || j.artError) return { meta: j };
   if (j.none) return { now: null };
   if (!j.title) return { now: null };
   return {

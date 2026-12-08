@@ -6,6 +6,7 @@
 //   to do (play, pause, skip), and the PC tells the phone what it's playing, so the phone's player shows it too.
 // The screens get { pc, phone, phoneAllowed, phoneApp } through onChange; art comes as data: URLs.
 const crypto = require('crypto');
+const fs = require('fs');
 
 const AUTH = 'content://com.caleb.focus.media';
 const CMD = /^(toggle|play|pause|next|prev|seek:\d{1,9})$/;
@@ -18,7 +19,7 @@ function forPhone(n) {
   if (!n) return '{}';
   const cut = function (s) { return String(s || '').slice(0, 160); };
   return JSON.stringify({ title: cut(n.title), artist: cut(n.artist), album: cut(n.album), playing: !!n.playing,
-    position: Math.round(n.position || 0), duration: Math.round(n.duration || 0), artId: n.artId || '' });
+    position: Math.round(n.position || 0), duration: Math.round(n.duration || 0), artId: n.artId || '', art: !!n.artJpg });
 }
 
 /** The phone's report (MediaProvider now.json): { allowed, phone|null, cmds[] }, or null if it isn't one. */
@@ -50,7 +51,8 @@ function makeMusic(o) {
 
   function imageData(file, size) {
     try {
-      let img = o.nativeImage.createFromPath(file);
+      // from the bytes, not the path: Windows' covers come as PNG or JPEG in a file named .img
+      let img = o.nativeImage.createFromBuffer(fs.readFileSync(file));
       if (img.isEmpty()) return null;
       const s = img.getSize();
       const k = size / Math.max(s.width, s.height);
@@ -60,16 +62,29 @@ function makeMusic(o) {
   }
 
   // ---------- the PC ----------
+  // Between songs Windows briefly has no song, and the next song's cover comes a moment after its title: the
+  // player keeps showing the last song (and its cover) through that instead of blinking.
+  let pcGone = null, pcArtFor = '', phoneGone = null;
+  const HOLD = 4000;
   if (o.media) {
     o.media.on('now', function (n) {
-      if (n) {
-        n.artId = artIdOf(n);
-        if (!pc || pc.artId !== n.artId || (n.artFile && !pcArt)) {
-          const jpg = n.artFile ? imageData(n.artFile, 360) : null;
-          pcArt = jpg ? 'data:image/jpeg;base64,' + jpg.toString('base64') : '';
-          if (jpg) n.artJpg = jpg;
-        } else n.artJpg = pc.artJpg;
-      } else pcArt = '';
+      if (!n) {
+        if (pc && !pcGone) pcGone = setTimeout(function () { pcGone = null; pc = null; pcArt = ''; pcArtFor = ''; changed(); pushToPhone(false); }, HOLD);
+        return;
+      }
+      clearTimeout(pcGone); pcGone = null;
+      n.artId = artIdOf(n);
+      const prev = pc;
+      if (n.artFile && pcArtFor !== n.artFile) {
+        const jpg = imageData(n.artFile, 360);
+        if (jpg) { pcArt = 'data:image/jpeg;base64,' + jpg.toString('base64'); pcArtFor = n.artFile; n.artJpg = jpg; }
+      } else if (n.artFile && prev) n.artJpg = prev.artJpg;
+      // a new song with no cover yet: the old cover stays a few seconds, then goes
+      if (!n.artFile && prev && prev.artId !== n.artId) {
+        n.artJpg = null;
+        const id = n.artId;
+        setTimeout(function () { if (pc && pc.artId === id && !pc.artFile) { pcArt = ''; pcArtFor = ''; changed(); } }, HOLD);
+      }
       pc = n;
       changed();
       pushToPhone(false);
@@ -77,6 +92,7 @@ function makeMusic(o) {
     o.media.on('meta', function (m) {
       if (m.sessions) o.log('music: Windows has media sessions for ' + (m.sessions.length ? m.sessions.join(', ') : 'nothing'));
       else if (m.error) o.log('music: ' + m.error);
+      else if (m.artError) o.log('music: no cover for this song: ' + m.artError);
     });
   }
 
@@ -124,7 +140,13 @@ function makeMusic(o) {
         const a = await adb(['-s', s.serial, 'exec-out', 'content read --uri ' + AUTH + '/phone-art.jpg'], { ms: 8000 });
         if (a.code === 0 && a.out.length > 100) { phoneArt = 'data:image/jpeg;base64,' + a.out.toString('base64'); phoneArtId = rep.phone.artId; }
       }
-      if (!rep.phone) { phoneArt = ''; phoneArtId = ''; }
+      if (!rep.phone) {
+        // the same blink between songs on the phone
+        if (phone && !phoneGone) phoneGone = setTimeout(function () { phoneGone = null; phone = null; phoneArt = ''; phoneArtId = ''; changed(); }, HOLD);
+        rep.cmds.forEach(function (c) { if (o.media) o.media.do(c); });
+        return;
+      }
+      clearTimeout(phoneGone); phoneGone = null;
       phone = rep.phone;
       rep.cmds.forEach(function (c) { if (o.media) o.media.do(c); });
       changed();

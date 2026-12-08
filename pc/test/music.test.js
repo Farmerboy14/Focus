@@ -10,6 +10,9 @@ const { findApp, makeYTMusic } = require('../app/lib/ytmusic');
 const { sanitize } = require('../app/lib/store');
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const fs = require('fs'), os = require('os'), path = require('path');
+const COVER = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'focus-music-')), 'pc-art-1.img');
+fs.writeFileSync(COVER, Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]));
 
 test('the Windows helper\'s lines', () => {
   const r = parseLine('{"title":"Way Maker","artist":"Leeland","album":"Better Word","playing":true,"position":83000,"duration":301000,"app":"Chrome._crx_cinhimbnkkaeohfgghhklpknlkffjgod","art":"C:\\\\x\\\\pc-art-1.img"}');
@@ -31,6 +34,9 @@ test('the helper script: WinRT awaited properly, stdin read without blocking, ev
   assert.match(SCRIPT, /OpenStandardInput\(\)\)\s*\n\$pending = \$reader\.ReadLineAsync\(\)/, 'a real StreamReader (Console.In.ReadLineAsync blocks)');
   ['TryTogglePlayPauseAsync', 'TryPlayAsync', 'TryPauseAsync', 'TrySkipNextAsync', 'TrySkipPreviousAsync', 'TryChangePlaybackPositionAsync'].forEach((m) => assert.ok(SCRIPT.includes(m), m));
   assert.match(SCRIPT, /\[int\]\$info\.PlaybackStatus -eq 4/, 'Playing is 4');
+  assert.match(SCRIPT, /New-Object Windows\.Storage\.Streams\.DataReader\(\$ras\.GetInputStreamAt\(0\)\)/, 'covers read with a DataReader');
+  assert.match(SCRIPT, /\$artTries -lt 16/, 'and tried again while a cover is late');
+  assert.deepStrictEqual(parseLine('{"artError":"no thumbnail yet"}'), { meta: { artError: 'no thumbnail yet' } });
 });
 
 test('the phone\'s report, and what the PC tells the phone', () => {
@@ -55,7 +61,7 @@ function setup(phoneReply) {
   const views = [];
   const m = makeMusic({
     media, serial: async () => ({ serial: '192.168.1.174:5555' }), live: () => true, log: () => {},
-    nativeImage: { createFromPath: () => ({ isEmpty: () => false, getSize: () => ({ width: 600, height: 600 }), resize: function () { return this; }, toJPEG: () => Buffer.from('JPEG') }) },
+    nativeImage: { createFromBuffer: (b) => ({ isEmpty: () => b.length === 0, getSize: () => ({ width: 600, height: 600 }), resize: function () { return this; }, toJPEG: () => Buffer.from('JPEG') }) },
     onChange: (v) => views.push(v),
     run: async (args, opts) => {
       calls.push({ args: args.slice(2).join(' '), input: opts && opts.input });
@@ -71,7 +77,7 @@ function setup(phoneReply) {
 test('what plays on the PC reaches the phone (with its art), and the phone\'s player can control the PC', async () => {
   const t = setup('{"allowed":true,"cmds":[]}');
   await t.m.poll();
-  t.media.emit('now', { device: 'pc', title: 'Way Maker', artist: 'Leeland', album: 'Better Word', playing: true, position: 1000, duration: 301000, artFile: 'C:\\a.img', at: Date.now() });
+  t.media.emit('now', { device: 'pc', title: 'Way Maker', artist: 'Leeland', album: 'Better Word', playing: true, position: 1000, duration: 301000, artFile: COVER, at: Date.now() });
   await wait(50);
   const v = t.views[t.views.length - 1];
   assert.strictEqual(v.pc.title, 'Way Maker');
@@ -99,6 +105,21 @@ test('the phone\'s own playback shows on the PC, and the PC\'s player controls i
   assert.strictEqual(await t.m.control({ device: 'phone', cmd: 'reboot' }), false, 'nothing else');
   assert.strictEqual(await t.m.control({ device: 'pc', cmd: 'seek:90000' }), true);
   assert.deepStrictEqual(t.did, ['seek:90000']);
+});
+
+test('skipping a song: no blink between songs, and the old cover stays until the new one comes', async () => {
+  const t = setup('{"allowed":true,"cmds":[]}');
+  const song = (title, artFile) => ({ device: 'pc', title: title, artist: 'A', album: 'B', playing: true, position: 0, duration: 1000, artFile: artFile, at: Date.now() });
+  t.media.emit('now', song('One', COVER));
+  t.views.length = 0;
+  t.media.emit('now', null);                       // Windows between songs
+  await wait(300);
+  t.media.emit('now', song('Two', ''));            // the next song, its cover not there yet
+  assert.ok(t.views.every((v) => v.pc), 'the player never went away');
+  assert.match(t.views[t.views.length - 1].pc.art, /^data:image\/jpeg/, 'the last cover meanwhile');
+  t.media.emit('now', null);
+  await wait(4300);
+  assert.strictEqual(t.m.view().pc, null, 'really stopped: gone after a few seconds');
 });
 
 test('an older Focus on the phone: noticed, and asked again only now and then', async () => {

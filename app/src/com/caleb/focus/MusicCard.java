@@ -24,6 +24,14 @@ public class MusicCard extends LinearLayout {
     private final Bar bar;
     private String prefer = "phone";
     private Music.Now shown;
+    private boolean leaving;
+    // Between songs YouTube Music briefly has no song: wait a moment before hiding, so the card doesn't blink.
+    private final Runnable hideIfGone = new Runnable() {
+        @Override public void run() { leaving = false; if (Music.get(a).best(prefer) == null) { shown = null; setVisibility(GONE); } else show(); }
+    };
+    private final Runnable dropArt = new Runnable() {
+        @Override public void run() { if (shown == null || shown.art == null) art.setImageDrawable(null); }
+    };
     private final Runnable update = new Runnable() { @Override public void run() { show(); } };
     private final Runnable tick = new Runnable() {
         @Override public void run() { if (shown != null) bar.set(shown); postDelayed(this, 1000); }
@@ -147,13 +155,21 @@ public class MusicCard extends LinearLayout {
     public void stop() {
         Music.get(a).unwatch(update);
         removeCallbacks(tick);
+        removeCallbacks(hideIfGone);
+        removeCallbacks(dropArt);
     }
 
     private void show() {
         Music m = Music.get(a);
         Music.Now n = m.best(prefer);
+        if (n == null) {
+            if (getVisibility() == VISIBLE && !leaving) { leaving = true; postDelayed(hideIfGone, 4000); }
+            else if (getVisibility() != VISIBLE) shown = null;
+            return;
+        }
+        removeCallbacks(hideIfGone);
+        leaving = false;
         shown = n;
-        if (n == null) { setVisibility(GONE); return; }
         boolean both = m.phone() != null && m.pc() != null;
         where.setText(("pc".equals(n.device) ? "On your PC" : "On your phone") + (both ? "  ·  tap for the " + ("pc".equals(n.device) ? "phone" : "PC") : ""));
         if (both) where.setOnClickListener(new OnClickListener() {
@@ -162,7 +178,9 @@ public class MusicCard extends LinearLayout {
         song.setText(n.title);
         who.setText(n.artist + (n.album.length() > 0 && !n.album.equals(n.title) ? " · " + n.album : ""));
         Bitmap b = n.art;
-        if (b != null) art.setImageBitmap(b); else art.setImageDrawable(null);
+        // a new song's cover can come a moment after its title: keep the last one briefly
+        removeCallbacks(dropArt);
+        if (b != null) art.setImageBitmap(b); else postDelayed(dropArt, 4000);
         paintPlay();
         bar.set(n);
         if (getVisibility() != VISIBLE) { setVisibility(VISIBLE); Ui.stagger(this); }

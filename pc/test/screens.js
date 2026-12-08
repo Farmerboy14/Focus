@@ -78,7 +78,7 @@ async function shot(page, name) {
 }
 
 (async function () {
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
   const errors = [];
   let lastCtx = null;
   async function open(file, size, T) {
@@ -91,6 +91,19 @@ async function shot(page, name) {
     await page.exposeFunction('__invoke', backend(T));
     await page.clock.setFixedTime(T);
     await page.addInitScript(STUB);
+    // "the PC's sound" for the music visualizer: a few tones, louder in the bass, instead of Windows' loopback
+    await page.addInitScript(function () {
+      if (!navigator.mediaDevices) return;
+      navigator.mediaDevices.getUserMedia = async function () {
+        const ctx = new AudioContext(), out = ctx.createMediaStreamDestination();
+        [[55, .9], [110, .7], [220, .45], [440, .35], [880, .25], [1760, .18], [3520, .12], [7040, .08]].forEach(function (f) {
+          const o = ctx.createOscillator(), g = ctx.createGain();
+          o.type = 'sawtooth'; o.frequency.value = f[0]; g.gain.value = f[1] * 0.15;
+          o.connect(g).connect(out); o.start();
+        });
+        return out.stream;
+      };
+    });
     const q = file.indexOf('?');
     await page.goto('file://' + path.join(UI, q < 0 ? file : file.slice(0, q)) + (q < 0 ? '' : file.slice(q)));
     return page;
@@ -147,7 +160,7 @@ async function shot(page, name) {
 
   // Your day on the desktop
   const leftSide = async (pg) => { await pg.evaluate(async () => { const s = await window.__invoke('state:get'); s.settings = Object.assign({}, s.settings, { deskSide: 'left' }); window.__emit('state', s); }); };
-  p = await open('desktop.html', { width: 1920, height: 1080 }, MON(10, 20)); await shot(p, '23-desktop-work-1080p');
+  p = await open('desktop.html', { width: 1920, height: 1080 }, MON(10, 20)); await p.waitForTimeout(1200); await shot(p, '23-desktop-work-1080p');
   p = await open('desktop.html', { width: 1920, height: 1080 }, MON(6, 55)); await shot(p, '24-desktop-god-1080p');
   p = await open('desktop.html', { width: 1920, height: 1080 }, MON(22, 40)); await shot(p, '25-desktop-night-1080p');
   p = await open('desktop.html', { width: 2560, height: 1440 }, MON(19, 50)); await shot(p, '26-desktop-1440p');

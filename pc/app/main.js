@@ -773,6 +773,8 @@ function setupIpc() {
   handle('music:get', function () { return music ? music.view() : null; });
   handle('music:do', function (a) { return music ? music.control(a) : false; });
   handle('music:open', function () { if (ytm) ytm.open(); return true; });
+  let musicNotes = 0;
+  handle('music:note', function (m) { if (musicNotes++ < 5) log('music: ' + String(m).slice(0, 200)); return true; });
   handle('calib:forget', function () { if (calib) calib.forget(); broadcast(); return true; });
   handle('desk:action', function (a) {
     a = a || {};
