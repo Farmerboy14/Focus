@@ -453,7 +453,28 @@ function deskKey() {
   const cur = S.current(model.sched, t);
   return S.dayKey(t) + '|' + cur.preset + '|' + cur.title + '|' + cur.start + '|' + (cur.note || '') + '|' +
     S.upcoming(model.sched, t, 5).map(function (x) { return x.start + x.title + x.preset; }).join(',') + '|' + (clouds ? clouds.info().at : 0) +
-    '|' + model.settings.themePhotoAt;
+    '|' + model.settings.themePhotoAt + '|' + JSON.stringify(model.settings.photoFrame || null);
+}
+
+// ---------- "Fit your photo" ----------
+// The desktop page full screen on the main screen (?framing=1), to drag and zoom the photo clear of the schedule.
+let frameWin = null;
+function openFraming() {
+  if (frameWin && !frameWin.isDestroyed()) { frameWin.show(); frameWin.focus(); return; }
+  const d = screen.getPrimaryDisplay();
+  frameWin = new BrowserWindow({
+    x: d.bounds.x, y: d.bounds.y, width: d.bounds.width, height: d.bounds.height, frame: false, resizable: false, movable: false,
+    skipTaskbar: true, alwaysOnTop: true, show: false, backgroundColor: '#111214', title: 'Fit your photo', webPreferences: baseWeb()
+  });
+  frameWin.setAlwaysOnTop(true, 'screen-saver');
+  frameWin.loadFile(ui('desktop.html'), { query: { framing: '1' } });
+  frameWin.once('ready-to-show', function () { frameWin.setBounds(d.bounds); frameWin.show(); frameWin.focus(); });
+  frameWin.on('closed', function () { frameWin = null; });
+  if (mainWin && !mainWin.isDestroyed()) mainWin.hide();
+}
+function closeFraming() {
+  if (frameWin && !frameWin.isDestroyed()) frameWin.close();
+  if (mainWin && !mainWin.isDestroyed()) mainWin.show();
 }
 
 // ---------- tray ----------
@@ -753,6 +774,20 @@ function setupIpc() {
     if (desktop) { desktop.wallChanged(); desktop.tick(); }
     broadcast();
     return snapshot();
+  });
+  handle('frame:open', function () { openFraming(); return true; });
+  handle('frame:close', function () { closeFraming(); return true; });
+  handle('frame:save', function (f) {
+    const n = function (v, lo, hi) { v = Number(v); return Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : null; };
+    const z = n(f && f.z, 1, 3), cx = n(f && f.cx, 0, 1), cy = n(f && f.cy, 0, 1);
+    if (z != null && cx != null && cy != null) {
+      model.settings.photoFrame = { at: model.settings.themePhotoAt || 0, z: Math.round(z * 1000) / 1000, cx: Math.round(cx * 10000) / 10000, cy: Math.round(cy * 10000) / 10000 };
+      store.save();
+      broadcast();
+      log('desktop: photo fitted ' + JSON.stringify(model.settings.photoFrame));
+    }
+    closeFraming();
+    return true;
   });
   handle('theme:photo', function () {
     try {

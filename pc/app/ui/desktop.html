@@ -85,6 +85,21 @@
   /* The still picture (when the live layer can't attach) leaves out anything that would go stale. */
   body.still .clock, body.still .left b { display: none; }
   body.still .card { margin-top: 1.4rem; }
+  /* "Fit your photo": the schedule stays where it is but lets the mouse through; a card to finish */
+  .framecard { display: none; }
+  body.framing { cursor: grab; }
+  body.framing.dragging { cursor: grabbing; }
+  body.framing .col, body.framing .col * { pointer-events: none !important; }
+  body.framing .framecard { display: block; position: fixed; left: 3rem; bottom: 3rem; z-index: 50; width: 26rem; padding: 1.3rem 1.4rem 1.1rem;
+    border-radius: 1.3rem; background: rgba(18, 20, 24, .92); border: 1px solid rgba(255, 255, 255, .14); box-shadow: 0 1.2rem 3rem rgba(0, 0, 0, .45); cursor: default; color: #fff; }
+  body.framing.side-left .framecard { left: auto; right: 3rem; }
+  .framecard .fc-title { font-size: 1.35rem; font-weight: 500; }
+  .framecard p { margin: .5rem 0 1rem; font-size: .98rem; line-height: 1.5; color: rgba(255, 255, 255, .78); }
+  .framecard .fc-btns { display: flex; gap: .6rem; justify-content: flex-end; }
+  .framecard button { min-height: 2.5rem; padding: 0 1.1rem; border-radius: 999px; font: inherit; font-size: .95rem; cursor: pointer; color: #fff;
+    background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .16); }
+  .framecard button:hover { background: rgba(255, 255, 255, .14); }
+  .framecard button.go { background: rgb(var(--ice-rgb)); border-color: transparent; color: #0b0d12; font-weight: 500; }
   #music { margin-top: 1.2rem; }
   body.music-on #musicAct { display: none; }
   body.still #music { display: none; }
@@ -92,6 +107,11 @@
 </head>
 <body>
 <div class="wall" id="wall" aria-hidden="true"></div>
+<div class="framecard" id="frameCard" role="dialog" aria-label="Fit your photo">
+  <div class="fc-title">Fit your photo</div>
+  <p>Drag the photo to move it and scroll to zoom, so nobody's face is behind your schedule.</p>
+  <div class="fc-btns"><button type="button" id="frameReset">Reset</button><button type="button" id="frameCancel">Cancel</button><button type="button" class="go" id="frameDone">Done</button></div>
+</div>
 <div class="shade" aria-hidden="true"></div>
 <main class="col">
   <span class="date" id="date"></span>

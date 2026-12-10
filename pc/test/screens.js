@@ -20,6 +20,7 @@ function backend(T) {
   const model = defaults();
   model.sched.editedAt = T;
   if (process.env.WALL) model.settings.themePhotoAt = 1;
+  if (process.env.FRAME) { const f = process.env.FRAME.split(',').map(Number); model.settings.photoFrame = { at: 1, z: f[0], cx: f[1], cy: f[2] }; }
   model.pc.presets.work.modes = { excel: P.ALLOW, chrome: P.REASON, spotify: P.BLOCK };
   model.pc.presets.work.sites = ['news.ycombinator.com'];
   model.seen = { chrome: { t: 3, title: 'Google Chrome' }, excel: { t: 2, title: 'Book1 - Excel' }, code: { t: 4, title: 'VS Code' }, spotify: { t: 1, title: 'Spotify' }, obs64: { t: 0, title: 'OBS' } };
@@ -159,6 +160,28 @@ async function shot(page, name) {
   const leftSide = async (pg) => { await pg.evaluate(async () => { const s = await window.__invoke('state:get'); s.settings = Object.assign({}, s.settings, { deskSide: 'left' }); window.__emit('state', s); }); };
   p = await open('desktop.html', { width: 1920, height: 1080 }, MON(10, 20)); await p.waitForTimeout(1200); await shot(p, '23-desktop-work-1080p');
   p = await open('desktop.html', { width: 1920, height: 1080 }, MON(6, 55)); await shot(p, '24-desktop-god-1080p');
+  p = await open('desktop.html?framing=1', { width: 1920, height: 1080 }, MON(10, 20)); await p.waitForTimeout(800); await shot(p, '23b-desktop-fit-photo');
+  if (process.env.WALL) {
+    // drag the photo left and zoom in: it moves, stays covering the screen, and Done sends where it ended up
+    const pos = () => p.evaluate(() => [getComputedStyle(document.getElementById('wall')).backgroundPosition, getComputedStyle(document.getElementById('wall')).backgroundSize]);
+    await p.evaluate(() => { const a = window.focusApp, o = a.invoke; a.invoke = function (n, x) { if (n === 'frame:save') window.__saved = x; return o.call(a, n, x); }; });
+    const before = await pos();
+    await p.mouse.move(600, 600); await p.mouse.wheel(0, -400); await p.waitForTimeout(100);
+    const zoomed = await pos();
+    await p.mouse.move(700, 500); await p.mouse.down(); await p.mouse.move(300, 500, { steps: 6 }); await p.mouse.up();
+    const dragged = await pos();
+    await p.mouse.move(700, 500); await p.mouse.down(); await p.mouse.move(-4000, 500, { steps: 6 }); await p.mouse.up();
+    const far = await pos();
+    await p.click('#frameDone');
+    const saved = await p.evaluate(() => window.__saved);
+    const px = (s) => s.split(' ').map(parseFloat);
+    if (before[1] === zoomed[1]) throw new Error('scrolling didn\'t zoom: ' + before + ' / ' + zoomed);
+    if (dragged[0] === zoomed[0]) throw new Error('dragging didn\'t move the photo');
+    const [fx, fy] = px(far[0]), [fw] = px(far[1]);
+    if (fx + fw < 1920 - 1) throw new Error('dragged too far, the photo left a gap: ' + far);
+    if (!saved || !(saved.z > 1) || !(saved.cx > 0.5)) throw new Error('Done didn\'t send the frame: ' + JSON.stringify(saved));
+    console.log('fit photo: zoom ' + saved.z.toFixed(2) + ', centre ' + saved.cx.toFixed(3) + ',' + saved.cy.toFixed(3) + ' (no gaps)');
+  }
   p = await open('desktop.html', { width: 1920, height: 1080 }, MON(22, 40)); await shot(p, '25-desktop-night-1080p');
   p = await open('desktop.html', { width: 2560, height: 1440 }, MON(19, 50)); await shot(p, '26-desktop-1440p');
   p = await open('desktop.html', { width: 1366, height: 768 }, MON(13, 20)); await leftSide(p); await shot(p, '27-desktop-laptop-left');

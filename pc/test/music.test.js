@@ -162,4 +162,10 @@ test('Open YouTube Music: your installed app, once Windows has shown its name', 
   assert.strictEqual(sanitize({ settings: { ytmApp: 'x" & del *' } }).settings.ytmApp, undefined);
 });
 
+test('a fitted photo is remembered (and nonsense dropped)', () => {
+  assert.deepStrictEqual(sanitize({ settings: { photoFrame: { at: 5, z: 1.3, cx: 0.7, cy: 0.5 } } }).settings.photoFrame, { at: 5, z: 1.3, cx: 0.7, cy: 0.5 });
+  assert.strictEqual(sanitize({ settings: { photoFrame: { at: 5, z: 9, cx: 0.7, cy: 0.5 } } }).settings.photoFrame, undefined);
+  assert.strictEqual(sanitize({ settings: { photoFrame: 'x' } }).settings.photoFrame, undefined);
+});
+
 run();

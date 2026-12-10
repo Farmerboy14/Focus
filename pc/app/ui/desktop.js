@@ -9,28 +9,55 @@
   const U = window.FocusUI;
   const P = window.FocusPalette;
   const still = /[?&]still=1/.test(location.search);
+  const framing = /[?&]framing=1/.test(location.search);   // "Fit your photo": this page, full screen, to drag the photo about
   const $ = function (id) { return document.getElementById(id); };
   const dial = U.Dial($('dial'), { glint: false, weight: 1.7 });
   let st = null, bible = null, bibleDone = false, shownKey = '', drawnSent = false, timer = 0, paused = false, verseRef = null;
   const openNotes = {};
 
   if (still) document.body.classList.add('still');
+  if (framing) document.body.classList.add('framing');
 
   // ---------- the wallpaper ----------
   // Whatever picture you set (in Focus, or in Windows' own settings) fills the screen as it is; its colours set the
   // accent, and how bright each side is sets how much shade goes under the text.
-  let wallAt = -1, wallReady = false;
+  // How it sits on the screen ("Fit your photo"): zoom z (1 = just covers the screen), and which point of the photo
+  // (cx, cy, as fractions of it) is at the middle of the screen. Saved per photo; a new photo starts centred.
+  let wallAt = -1, wallReady = false, wallSize = null, frame = { z: 1, cx: 0.5, cy: 0.5 }, frameSet = false;
+  function savedFrame() {
+    const f = st && st.settings && st.settings.photoFrame;
+    return f && f.at === (st.settings.themePhotoAt || 0) ? { z: f.z, cx: f.cx, cy: f.cy } : { z: 1, cx: 0.5, cy: 0.5 };
+  }
+  /** Places the photo for `frame`; keeps it covering the screen (pulling cx/cy back if it would leave a gap). */
+  function layoutWall() {
+    const w = $('wall');
+    if (!wallSize) { w.style.backgroundSize = ''; w.style.backgroundPosition = ''; return; }
+    const W = window.innerWidth, H = window.innerHeight;
+    const base = Math.max(W / wallSize.w, H / wallSize.h);
+    const z = Math.max(1, Math.min(3, frame.z || 1));
+    const sw = wallSize.w * base * z, sh = wallSize.h * base * z;
+    const left = Math.min(0, Math.max(W - sw, W / 2 - frame.cx * sw));
+    const top = Math.min(0, Math.max(H - sh, H / 2 - frame.cy * sh));
+    frame = { z: z, cx: (W / 2 - left) / sw, cy: (H / 2 - top) / sh };
+    w.style.backgroundSize = sw.toFixed(1) + 'px ' + sh.toFixed(1) + 'px';
+    w.style.backgroundPosition = left.toFixed(1) + 'px ' + top.toFixed(1) + 'px';
+    return { left: left, top: top, sw: sw, sh: sh };
+  }
+  window.addEventListener('resize', layoutWall);
   function applyWall() {
     const at = st && st.settings ? st.settings.themePhotoAt || 0 : 0;
     if (at === wallAt) return;
     wallAt = at;
     wallReady = false;
     api.invoke('theme:photo').then(function (url) {
-      if (!url) { $('wall').style.backgroundImage = ''; P.clear(); dial.refresh(); wallReady = true; maybeDrawn(); return; }
+      if (!url) { $('wall').style.backgroundImage = ''; wallSize = null; layoutWall(); P.clear(); dial.refresh(); wallReady = true; maybeDrawn(); return; }
       const img = new Image();
       img.src = url;
       return img.decode().then(function () {
         $('wall').style.backgroundImage = 'url("' + url + '")';
+        wallSize = { w: img.naturalWidth, h: img.naturalHeight };
+        if (!framing || !frameSet) { frame = savedFrame(); frameSet = true; }
+        layoutWall();
         P.apply(P.fromImage(img));
         dial.refresh();
       }).catch(function () { }).then(function () { wallReady = true; maybeDrawn(); });
@@ -61,6 +88,46 @@
     r.classList.toggle('open', !!openNotes[r.dataset.k]);
   });
 
+  // ---------- "Fit your photo" ----------
+  // Drag the photo to move it, scroll to zoom (about the pointer), so no one's face is behind the schedule.
+  if (framing) {
+    let drag = null;
+    document.addEventListener('mousedown', function (e) {
+      if (e.button !== 0 || e.target.closest('#frameCard')) return;
+      drag = { x: e.clientX, y: e.clientY };
+      document.body.classList.add('dragging');
+    });
+    document.addEventListener('mousemove', function (e) {
+      if (!drag || !wallSize) return;
+      const L = layoutWall();
+      frame.cx -= (e.clientX - drag.x) / L.sw;
+      frame.cy -= (e.clientY - drag.y) / L.sh;
+      drag = { x: e.clientX, y: e.clientY };
+      layoutWall();
+    });
+    document.addEventListener('mouseup', function () { drag = null; document.body.classList.remove('dragging'); });
+    document.addEventListener('wheel', function (e) {
+      if (!wallSize || e.target.closest('#frameCard')) return;
+      e.preventDefault();
+      const L = layoutWall();
+      // the point of the photo under the pointer stays under it
+      const u = (e.clientX - L.left) / L.sw, v = (e.clientY - L.top) / L.sh;
+      const z = Math.max(1, Math.min(3, frame.z * Math.pow(1.0015, -e.deltaY)));
+      const W = window.innerWidth, H = window.innerHeight;
+      const base = Math.max(W / wallSize.w, H / wallSize.h);
+      const sw = wallSize.w * base * z, sh = wallSize.h * base * z;
+      frame = { z: z, cx: (W / 2 - (e.clientX - u * sw)) / sw, cy: (H / 2 - (e.clientY - v * sh)) / sh };
+      layoutWall();
+    }, { passive: false });
+    $('frameDone').addEventListener('click', function () { api.invoke('frame:save', { z: frame.z, cx: frame.cx, cy: frame.cy }); });
+    $('frameReset').addEventListener('click', function () { frame = { z: 1, cx: 0.5, cy: 0.5 }; layoutWall(); });
+    $('frameCancel').addEventListener('click', function () { api.invoke('frame:close'); });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') api.invoke('frame:close');
+      if (e.key === 'Enter') api.invoke('frame:save', { z: frame.z, cx: frame.cx, cy: frame.cy });
+    });
+  }
+
   function maybeDrawn() {
     if (drawnSent || !st) return;
     if (still && !(bibleDone && wallReady)) return;
@@ -81,6 +148,10 @@
     document.body.classList.toggle('gold', god);
     document.body.classList.toggle('side-left', st.settings && st.settings.deskSide === 'left');
     applyWall();
+    if (!framing && wallSize) {
+      const f = savedFrame();
+      if (f.z !== frame.z || Math.abs(f.cx - frame.cx) > 1e-4 || Math.abs(f.cy - frame.cy) > 1e-4) { frame = f; layoutWall(); }
+    }
 
     $('date').textContent = upper(d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }));
     const hm = S.clock(t).split(' ');

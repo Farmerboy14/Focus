@@ -775,6 +775,7 @@
     }).catch(function () { });
   }
   function renderTheme() {
+    $('wallFit').classList.toggle('hidden', !st.settings.themePhotoAt || st.settings.desktop === false);
     $('wallMsg').textContent = st.settings.themePhotoAt ? 'Change it here or in Windows’ own settings; Focus follows.' : 'Pick a picture, or set one in Windows.';
   }
   $('editWeek').addEventListener('click', function () { go('today'); });
@@ -814,6 +815,7 @@
         return c.toDataURL('image/jpeg', 0.93);
       });
   }
+  $('wallFit').addEventListener('click', function () { call('frame:open'); });
   $('wallPick').addEventListener('click', function () {
     call('theme:pick').then(function (r) {
       if (!r || r.canceled) return null;
