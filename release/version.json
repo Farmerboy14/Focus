@@ -1,6 +1,6 @@
 {
-  "code": 25,
-  "name": "1.10",
-  "notes": "Drag pictures and files off your phone onto your PC: hold one, push the mouse off the phone's left edge, and keep going.",
+  "code": 26,
+  "name": "1.10.1",
+  "notes": "The home screen no longer replays its entrance (the blink) when something passes over it for a moment.",
   "apk": "https://raw.githubusercontent.com/Farmerboy14/focus/main/release/Focus.apk"
 }

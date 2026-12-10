@@ -26,16 +26,6 @@
       const n = document.createElement('span'); n.className = 'name'; n.textContent = f.name;
       const s = document.createElement('span'); s.className = 'sub'; s.textContent = f.pending ? 'FROM YOUR PHONE' : ago(f.at) + ' · ' + size(f.size);
       t.appendChild(n); t.appendChild(s);
-      if (!f.pending && f.kind === 'image') {
-        const wp = document.createElement('button');
-        wp.className = 'wp plain'; wp.type = 'button'; wp.textContent = 'Make it my wallpaper';
-        wp.addEventListener('click', function (e) {
-          e.stopPropagation();
-          wp.textContent = 'Setting…';
-          api.invoke('fresh:wallpaper', f.id).then(function (r) { wp.textContent = r && r.ok ? 'Your wallpaper ✓' : (r && r.error) || 'Couldn\'t'; });
-        });
-        t.appendChild(wp);
-      }
       const x = document.createElement('button');
       x.className = 'x plain'; x.title = 'Put it away'; x.setAttribute('aria-label', 'Put it away');
       x.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';

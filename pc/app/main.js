@@ -423,6 +423,59 @@ function writeWall(buf) {
   store.save();
 }
 
+/**
+ * A photo as a JPEG in true colours, at most 3840 across. Drawn by Chromium, which honours the photo's colour
+ * profile (a camera's ProPhoto or Adobe RGB look green and washed out to anything that ignores it, like Electron's
+ * own image tools), onto an sRGB canvas.
+ */
+async function trueColourJpeg(file) {
+  const w = new BrowserWindow({ show: false, width: 200, height: 200, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
+  try {
+    await w.loadFile(ui('convert.html'));
+    const url = require('url').pathToFileURL(file).href;
+    const out = await w.webContents.executeJavaScript('(async function () {' +
+      'const img = new Image(); img.src = ' + JSON.stringify(url) + '; await img.decode();' +
+      'const bmp = await createImageBitmap(img);' +
+      'const k = Math.min(1, 3840 / Math.max(bmp.width, bmp.height));' +
+      'const c = document.createElement("canvas"); c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k));' +
+      'const g = c.getContext("2d"); g.imageSmoothingQuality = "high"; g.drawImage(bmp, 0, 0, c.width, c.height); bmp.close();' +
+      'return c.toDataURL("image/jpeg", 0.93); })()');
+    const m = /^data:image\/jpeg;base64,(.+)$/.exec(String(out || ''));
+    return m ? Buffer.from(m[1], 'base64') : null;
+  } finally { if (!w.isDestroyed()) w.destroy(); }
+}
+
+/**
+ * Once: the wallpaper set from a picture off the phone (Focus 1.22's "Make it my wallpaper") was saved without its
+ * colour profile and came out green. Redo it from the original, which is still in clip-files, in true colours.
+ */
+async function fixWallColours() {
+  const mark = path.join(USER_DIR, 'upgraded-wall-colours.txt');
+  if (fs.existsSync(mark)) return;
+  fs.writeFileSync(mark, new Date().toISOString());
+  const at = model.settings.themePhotoAt || 0;
+  if (!at) return;
+  const dir = path.join(USER_DIR, 'clip-files');
+  let best = null;
+  try {
+    fs.readdirSync(dir).filter(function (d) { return d.indexOf('from-phone-') === 0; }).forEach(function (d) {
+      fs.readdirSync(path.join(dir, d)).forEach(function (f) {
+        if (!/\.(jpe?g|png|webp|heic)$/i.test(f)) return;
+        const full = path.join(dir, d, f), st = fs.statSync(full);
+        // the picture that was taken as the wallpaper a moment after it arrived
+        if (st.mtimeMs <= at && at - st.mtimeMs < 5 * 60000 && (!best || st.mtimeMs > best.t)) best = { file: full, t: st.mtimeMs };
+      });
+    });
+  } catch (e) { return; }
+  if (!best) return;
+  const jpg = await trueColourJpeg(best.file);
+  if (!jpg) return;
+  writeWall(jpg);
+  if (desktop) { desktop.wallChanged(); desktop.tick(); }
+  broadcast();
+  log('desktop: wallpaper redone in its true colours from ' + path.basename(best.file));
+}
+
 /** Takes a picture file (the first one that's readable) as Focus's wallpaper. Returns true if it did. */
 function adoptWall() {
   for (let i = 0; i < arguments.length; i++) {
@@ -615,10 +668,13 @@ function restartNow(hidden) {
   app.exit(0);
 }
 
-/** A downloaded update starts on its own once Focus is just sitting in the tray. */
+/** A downloaded update starts on its own once you're away from the PC (a restart redraws the desktop, which you'd
+ *  see as a blink): nothing touched for a few minutes, or the PC locked; and Focus just sitting in the tray. */
 function restartWhenIdle() {
   if (!pendingUpdate) return;
-  const busy = (phone && phone.isOpen()) || (mainWin && !mainWin.isDestroyed() && mainWin.isVisible()) || (notnowWin && !notnowWin.isDestroyed() && notnowWin.isVisible());
+  let away = false;
+  try { away = powerMonitor.getSystemIdleState(180) !== 'active'; } catch (e) { away = true; }
+  const busy = !away || (phone && phone.isOpen()) || (mainWin && !mainWin.isDestroyed() && mainWin.isVisible()) || (notnowWin && !notnowWin.isDestroyed() && notnowWin.isVisible());
   if (!busy) { log('restarting into update ' + (pendingUpdate.name || pendingUpdate.version)); restartNow(true); }
 }
 
@@ -774,22 +830,6 @@ function setupIpc() {
     if (desktop) { desktop.wallChanged(); desktop.tick(); }
     broadcast();
     return snapshot();
-  });
-  // a picture from the phone ("Make it my wallpaper" on its card)
-  handle('fresh:wallpaper', function (id) {
-    const p = phone && phone.files.local(String(id || ''));
-    if (!p) return { error: 'It\'s gone' };
-    try {
-      let img = nativeImage.createFromBuffer(fs.readFileSync(p));
-      if (img.isEmpty()) return { error: 'Not a picture Focus can use' };
-      const s = img.getSize();
-      if (s.width > 3840) img = img.resize({ width: 3840, quality: 'best' });
-      writeWall(img.toJPEG(92));
-      if (desktop) { desktop.wallChanged(); desktop.tick(); }
-      broadcast();
-      log('desktop: wallpaper from a picture off the phone');
-      return { ok: true };
-    } catch (e) { return { error: 'Couldn\'t' }; }
   });
   handle('frame:open', function () { openFraming(); return true; });
   handle('frame:close', function () { closeFraming(); return true; });
@@ -1001,6 +1041,7 @@ function init() {
   setInterval(function () { checkForUpdates(false); }, 6 * 3600000);
   setInterval(safe(restartWhenIdle), 60000);
   setTimeout(safe(ensureNotNow), 4000); // ready before the first Not now
+  setTimeout(function () { fixWallColours().catch(function (e) { log('desktop: ' + e.message); }); }, 8000);
   try {
     powerMonitor.on('resume', safe(function () { startLink(); broadcast(); }));
     powerMonitor.on('unlock-screen', safe(function () { broadcast(); if (desktop) desktop.lock(false); }));

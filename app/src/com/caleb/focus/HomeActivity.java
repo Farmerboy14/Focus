@@ -34,6 +34,7 @@ public class HomeActivity extends Activity {
     private int builtAccent;
     private TextView action;
     private MusicCard music;
+    private boolean wasAway = true;
     private String shownKey = "";
     private long undoUntil;
 
@@ -217,7 +218,10 @@ public class HomeActivity extends Activity {
     protected void onResume() {
         super.onResume();
         if (Theme.changed(this, builtAccent)) { recreate(); return; }   // a new wallpaper: build the screen in its colours
-        render(true);
+        // The entrance only after you've been somewhere else: not when something just passed over the home screen
+        // for a moment (a permission prompt, or the PC beside the phone fetching what you copied).
+        render(wasAway);
+        wasAway = false;
         Sync.ensure(this);
         Updater.check(this, false, new Updater.Callback() {
             @Override public void done(Updater.Info newer, String error) { showUpdate(newer); }
@@ -225,6 +229,12 @@ public class HomeActivity extends Activity {
         h.removeCallbacks(refresh);
         h.postDelayed(refresh, 30_000);
         if (music != null) music.start();
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        wasAway = true;
     }
 
     @Override

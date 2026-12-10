@@ -262,6 +262,7 @@ class PcMedia extends EventEmitter {
       c = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', scriptFile(this.dir), this.artDir, MATCH], { windowsHide: true });
     } catch (e) { this.log('music: couldn\'t start the helper: ' + e.message); return; }
     this.child = c;
+    c.stdin.on('error', () => { });
     this.buf = '';
     const started = Date.now();
     if (this.meterOn) setTimeout(() => this.meter(true), 3000);

@@ -420,6 +420,7 @@ class PhoneMouse extends EventEmitter {
         { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     } catch (e) { this.log('phone mouse: ' + e.message); return; }
     this.child = c;
+    c.stdin.on('error', () => { });
     this.buf = '';
     c.stdout.setEncoding('utf8');
     c.stdout.on('data', (d) => {

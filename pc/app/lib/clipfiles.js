@@ -41,7 +41,7 @@ function psSaveImage(p) {
 function psSetImage(p) {
   // the picture as a bitmap (pastes anywhere) and, for a PNG, as PNG too (keeps see-through parts)
   return 'Add-Type -AssemblyName System.Windows.Forms, System.Drawing; $p = ' + psq(p) + '; ' +
-    '$img = [Drawing.Image]::FromFile($p); $d = New-Object Windows.Forms.DataObject; $d.SetImage($img); ' +
+    '$img = [Drawing.Image]::FromFile($p, $true); $d = New-Object Windows.Forms.DataObject; $d.SetImage($img); ' +
     'if ($p -like \'*.png\') { $d.SetData(\'PNG\', (New-Object IO.MemoryStream(,[IO.File]::ReadAllBytes($p)))) }; ' +
     '[Windows.Forms.Clipboard]::SetDataObject($d, $true); \'ok\'';
 }
@@ -77,7 +77,7 @@ function makeClipFiles(o) {
   const cache = path.join(o.userDir, 'clip-files');
   const pc = o.pc;
   let lastSeq = null;         // the PC clipboard's change count that the phone already has (or that came from it)
-  let busy = false, lastGrab = 0;
+  let busy = false, lastGrab = 0, lastStatus = '';
 
   function run(args, opts) {
     opts = opts || {};
@@ -92,6 +92,7 @@ function makeClipFiles(o) {
         c.stderr.on('data', function (d) { err.push(d); });
         c.on('error', function (e) { err.push(Buffer.from(e.message)); });
         c.on('exit', function (code) { clearTimeout(t); resolve({ code: code, out: Buffer.concat(out), err: Buffer.concat(err).toString() }); });
+        c.stdin.on('error', function () { });
         if (opts.input) { const r = fs.createReadStream(opts.input); r.on('error', function () { try { c.stdin.end(); } catch (e) { } }); r.pipe(c.stdin); }
         else { try { c.stdin.end(); } catch (e) { } }
       });
@@ -144,6 +145,9 @@ function makeClipFiles(o) {
   /** The mouse came back and the phone's clipboard isn't text: bring a new file or picture over to the PC. */
   async function fromPhone() {
     if (busy || !o.enabled() || !pc || Date.now() - lastGrab < 6000) return;
+    // Looking means briefly opening Focus over whatever's on the phone. When the last look found the same picture,
+    // wait a minute before looking again (copying text on the phone in between starts it afresh).
+    if (lastStatus === 'same' && Date.now() - lastGrab < 60000) return;
     busy = true;
     lastGrab = Date.now();
     try {
@@ -158,6 +162,7 @@ function makeClipFiles(o) {
         try { const j = JSON.parse(r.out.toString('utf8')); if (j.token === token) latest = j; } catch (e) { }
       }
       if (!latest) { o.log('clipboard: Focus on the phone didn\'t answer (is it updated to 1.8?)'); return; }
+      lastStatus = latest.status;
       if (latest.status !== 'new' || !Array.isArray(latest.items) || !latest.items.length) return;
       const dir = path.join(cache, 'from-phone-' + Date.now());
       fs.mkdirSync(dir, { recursive: true });
@@ -232,6 +237,8 @@ function makeClipFiles(o) {
     toPhone: toPhone,
     fromPhone: fromPhone,
     dropFromPhone: dropFromPhone,
+    /** Text was copied on the phone: a picture copied after it is worth looking for straight away. */
+    phoneText: function () { lastStatus = ''; },
     /** What's on the PC clipboard now counts as already shared (on connecting, so old copies aren't sent). */
     settle: async function () { const i = pc ? await pc.info() : null; lastSeq = i ? i.seq : null; }
   };

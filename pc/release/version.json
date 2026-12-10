@@ -1,6 +1,6 @@
 {
-  "version": 44,
-  "name": "1.22",
+  "version": 45,
+  "name": "1.22.1",
   "minBootstrap": 1,
-  "notes": "Drag a picture or file off your phone straight onto the PC (needs Focus 1.10 on the phone). Pictures from your phone have a Make it my wallpaper button."
+  "notes": "Your wallpaper from the phone is redone in its true colours (no green tint), pictures pasted from the phone keep their colours, the wallpaper button is gone, and updates now wait until you're away from the PC instead of blinking while you work."
 }

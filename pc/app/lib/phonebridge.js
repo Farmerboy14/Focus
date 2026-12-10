@@ -286,6 +286,7 @@ function makePhoneBridge(o) {
   function stopClip() { clearInterval(clipTimer); clipTimer = null; }
   if (o.control.onClipboard) o.control.onClipboard(function (t) {
     phoneSaidAt = Date.now();
+    if (clipFiles) clipFiles.phoneText();
     if (!clip || settings().phoneClipboard === false || typeof t !== 'string' || !t || t === shared) return;
     shared = t;
     Promise.resolve().then(function () { return clip.writeText(t); }).catch(function () { });

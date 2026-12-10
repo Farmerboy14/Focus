@@ -62,7 +62,7 @@ test('names, and the PowerShell that reads and writes Windows\' clipboard', () =
   assert.strictEqual(phoneName('../a/b.png'), '_a_b.png');
   assert.strictEqual(phoneName('.hidden'), 'hidden');
   assert.strictEqual(psList(["C:\\it's.txt", 'D:\\b']), "@('C:\\it''s.txt','D:\\b')");
-  assert.match(psSetImage("C:\\x\\cat's.png"), /FromFile\(\$p\).*SetImage.*SetData\('PNG'.*SetDataObject\(\$d, \$true\)/);
+  assert.match(psSetImage("C:\\x\\cat's.png"), /FromFile\(\$p, \$true\).*SetImage.*SetData\('PNG'.*SetDataObject\(\$d, \$true\)/, 'in true colours (its colour profile honoured)');
   assert.match(psSetImage('C:\\x\\a.png'), /\$p = 'C:\\x\\a.png'/);
   assert.match(psSaveImage('C:\\a.png'), /GetDataPresent\('PNG'\).*ContainsImage/);
   assert.match(psSetFiles(['C:\\a b.pdf']), /^Set-Clipboard -LiteralPath @\('C:\\a b.pdf'\)/);
@@ -115,11 +115,19 @@ test('a password manager\'s private copy stays on the PC', async () => {
   assert.ok(!fs.existsSync(path.join(phone, 'lastset')));
 });
 
-test('nothing new on the phone: nothing changes on the PC', async () => {
+test('nothing new on the phone: nothing changes on the PC, and it stops looking for a while', async () => {
   pc.set = null;
   await new Promise((r) => setTimeout(r, 6100));   // it waits a little between looks
   await cf.fromPhone();
   assert.strictEqual(pc.set, null);
+  const looks = () => (fs.readFileSync(calls, 'utf8').match(/op grab/g) || []).length;
+  const n = looks();
+  await new Promise((r) => setTimeout(r, 6100));
+  await cf.fromPhone();
+  assert.strictEqual(looks(), n, 'the same picture: no looking again for a minute (each look opens Focus over the phone)');
+  cf.phoneText();
+  await cf.fromPhone();
+  assert.strictEqual(looks(), n + 1, 'text copied on the phone since: looks again');
 });
 
 test('dragged off the phone: the drop spot opens, the phone lets go over it, and the file comes across', async () => {
