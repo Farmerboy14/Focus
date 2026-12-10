@@ -182,6 +182,42 @@ function makeClipFiles(o) {
     finally { busy = false; }
   }
 
+  /**
+   * Something dragged off the phone: opens Focus's drop spot there, lets go of the phone's button over it (release()),
+   * and brings what landed across. Returns { files: [{ path, mime }], text } or null.
+   */
+  async function dropFromPhone(release) {
+    const s = await o.serial();
+    if (s.error) { release(); return null; }
+    const token = crypto.randomBytes(6).toString('hex');
+    await run(['-s', s.serial, 'shell', 'am start -n ' + PKG + '/.DropActivity --es token ' + token], { ms: 10000 });
+    // a moment for the drop spot to be on screen, then let go there
+    await new Promise(function (r) { setTimeout(r, 450); });
+    release();
+    let latest = null;
+    for (let i = 0; i < 30 && !latest; i++) {
+      await new Promise(function (r) { setTimeout(r, 250); });
+      const r = await run(['-s', s.serial, 'exec-out', 'content read --uri ' + q(AUTH + '/out/latest.json')], { ms: 8000 });
+      try { const j = JSON.parse(r.out.toString('utf8')); if (j.token === token) latest = j; } catch (e) { }
+    }
+    if (!latest) { o.log('drag: Focus on the phone didn\'t answer (is it updated to 1.10?)'); return null; }
+    if (latest.status !== 'new') { o.log('drag: nothing was dropped (the app you dragged from may not let its files be dragged to other apps)'); return null; }
+    const dir = path.join(cache, 'from-phone-' + Date.now());
+    fs.mkdirSync(dir, { recursive: true });
+    const got = [];
+    for (const it of (latest.items || []).slice(0, MAX_FILES)) {
+      const name = phoneName(it.name);
+      const r = await run(['-s', s.serial, 'exec-out', 'content read --uri ' + q(AUTH + '/out/' + encodeURIComponent(name))], { ms: 120000 });
+      if (r.code !== 0 || !r.out.length) continue;
+      const f = path.join(dir, name);
+      fs.writeFileSync(f, r.out);
+      got.push({ path: f, mime: String(it.mime || '') });
+    }
+    tidy();
+    o.log('drag: ' + got.length + ' file' + (got.length === 1 ? '' : 's') + (latest.text ? ' and text' : '') + ' dragged off the phone');
+    return { files: got, text: typeof latest.text === 'string' ? latest.text : '' };
+  }
+
   /** Keeps the last few copies only. */
   function tidy() {
     try {
@@ -195,6 +231,7 @@ function makeClipFiles(o) {
   return {
     toPhone: toPhone,
     fromPhone: fromPhone,
+    dropFromPhone: dropFromPhone,
     /** What's on the PC clipboard now counts as already shared (on connecting, so old copies aren't sent). */
     settle: async function () { const i = pc ? await pc.info() : null; lastSeq = i ? i.seq : null; }
   };

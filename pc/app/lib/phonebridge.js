@@ -160,7 +160,12 @@ function makePhoneBridge(o) {
         if (r) o.control.keys(r.mods, r.keys);
         break;
       }
+      case 'drag':                              // "drag up": you let go on the PC
+        dragLetGo = true;
+        if (carrying) setTimeout(function () { carrying = null; showFresh(); }, 1500);
+        break;
       case 'leave':
+        if (p[1] === 'drag') { dragOff(); break; }
         onPhone = false;
         clearInterval(aliveTimer); aliveTimer = null;
         kb.reset();
@@ -286,6 +291,56 @@ function makePhoneBridge(o) {
     Promise.resolve().then(function () { return clip.writeText(t); }).catch(function () { });
   });
 
+  // ---------- dragging something off the phone ----------
+  // Pushed off the phone holding something: Focus there opens a drop spot and the phone's button is let go over it;
+  // what landed comes across and its card appears under the pointer. Still holding the button? It's pressed on the
+  // card, so the drag carries on across the PC. Let go already? The card waits in the corner like any new file.
+  let carrying = null, dragLetGo = false;
+  async function dragOff() {
+    onPhone = false;
+    clearInterval(aliveTimer); aliveTimer = null;
+    kb.reset();
+    dragLetGo = false;
+    let released = false;
+    const release = function () { if (!released) { released = true; o.control.release(); } };
+    carrying = [{ id: 'pending', name: 'Bringing it over…', size: 0, kind: 'file', thumb: '', pending: true, at: Date.now() }];
+    showCarry();
+    let r = null;
+    try { r = clipFiles ? await clipFiles.dropFromPhone(release) : null; } catch (e) { o.log('drag: ' + e.message); }
+    release();
+    park();
+    if (r && r.text && clip) { shared = r.text; Promise.resolve().then(function () { return clip.writeText(r.text); }).catch(function () { }); }
+    const items = r ? r.files.map(function (f) { return o.files.adopt ? o.files.adopt(f.path, f.mime) : null; }).filter(Boolean) : [];
+    if (!items.length) { carrying = null; showFresh(); return; }
+    items.forEach(function (it) {
+      freshItems = freshItems.filter(function (f) { return f.id !== it.id; });
+      freshItems.unshift(Object.assign({ at: Date.now() }, it));
+    });
+    freshItems = freshItems.slice(0, 4);
+    carrying = items.map(function (it) { return Object.assign({ at: Date.now() }, it); });
+    const card = showCarry();
+    if (!dragLetGo && card && o.mouse.press) {
+      const pt = physicalPoint(card);
+      const pressed = await o.mouse.press(pt.x, pt.y);
+      if (!pressed) { carrying = null; showFresh(); }
+    } else { carrying = null; showFresh(); }
+  }
+  function physicalPoint(p) { try { return screen.dipToScreenPoint ? screen.dipToScreenPoint(p) : p; } catch (e) { return p; } }
+  /** The cards being carried, under the pointer. Returns the middle of the first card (screen point), or null. */
+  function showCarry() {
+    if (!carrying) return null;
+    const w = freshWin();
+    const c = screen.getCursorScreenPoint();
+    const wa = screen.getDisplayNearestPoint(c).workArea;
+    const h = 24 + carrying.length * 92;
+    const x = Math.max(wa.x, Math.min(wa.x + wa.width - 300, c.x - 150));
+    const y = Math.max(wa.y, Math.min(wa.y + wa.height - h, c.y - 52));
+    w.setBounds({ x: x, y: y, width: 300, height: h });
+    const go = function () { w.webContents.send('fresh:items', carrying || freshItems); w.showInactive(); };
+    if (w.webContents.isLoading()) w.webContents.once('did-finish-load', go); else go();
+    return { x: x + 150, y: y + 12 + 40 };
+  }
+
   // ---------- new files from the phone, in that corner of the screen ----------
 
   function startFresh() {
@@ -346,6 +401,7 @@ function makePhoneBridge(o) {
   }
 
   function showFresh() {
+    if (carrying) return;                     // the cards are under the pointer just now
     freshItems = freshItems.filter(function (f) { return Date.now() - f.at < 5 * 60000; });
     if (!freshItems.length) { if (fresh && !fresh.isDestroyed()) fresh.hide(); return; }
     const w = freshWin();

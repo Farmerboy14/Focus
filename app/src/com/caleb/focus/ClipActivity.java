@@ -149,7 +149,7 @@ public class ClipActivity extends Activity {
         return "new";
     }
 
-    private static String nameOf(ContentResolver r, Uri u) {
+    static String nameOf(ContentResolver r, Uri u) {
         String n = null;
         Cursor c = null;
         try {
@@ -165,13 +165,13 @@ public class ClipActivity extends Activity {
         return n.length() > 120 ? n.substring(n.length() - 120) : n;
     }
 
-    private static String withExt(String name, String mime) {
+    static String withExt(String name, String mime) {
         if (name.lastIndexOf('.') > 0) return name;
         String ext = android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime);
         return ext == null ? name : name + "." + ext;
     }
 
-    private static String unique(String name, Set<String> used) {
+    static String unique(String name, Set<String> used) {
         String n = name;
         int dot = name.lastIndexOf('.');
         for (int i = 2; used.contains(n); i++) n = dot > 0 ? name.substring(0, dot) + " (" + i + ")" + name.substring(dot) : name + " (" + i + ")";
@@ -179,7 +179,7 @@ public class ClipActivity extends Activity {
         return n;
     }
 
-    private static long copy(ContentResolver r, Uri u, File f) {
+    static long copy(ContentResolver r, Uri u, File f) {
         InputStream in = null;
         OutputStream o = null;
         long n = 0;

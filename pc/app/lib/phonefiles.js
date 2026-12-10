@@ -121,7 +121,7 @@ function makePhoneFiles(o) {
     }
   }
   function idOf(it) { return crypto.createHash('sha1').update(it.remote + '|' + it.size + '|' + it.mtime).digest('hex').slice(0, 20); }
-  function localOf(it) { return path.join(cacheDir, it.id, it.name); }
+  function localOf(it) { return it.localPath || path.join(cacheDir, it.id, it.name); }
   function cached(it) { try { return fs.statSync(localOf(it)).size === it.size; } catch (e) { return false; } }
 
   function thumb(it) {
@@ -181,6 +181,18 @@ function makePhoneFiles(o) {
     return fetching[id];
   }
 
+  /** A file already on the PC (dragged off the phone), as an item the cards can show, drag and open. */
+  function adopt(file, mime) {
+    let st;
+    try { st = fs.statSync(file); } catch (e) { return null; }
+    const name = path.basename(file);
+    const it = { remote: '', name: name, size: st.size, mtime: Math.floor(st.mtimeMs / 1000), kind: kindOf(name), folder: 'dragged', localPath: file };
+    it.id = crypto.createHash('sha1').update('drop|' + file + '|' + st.mtimeMs).digest('hex').slice(0, 20);
+    it.thumb = thumb(it);
+    byId[it.id] = it;
+    return view(it);
+  }
+
   /** The local copy of a fetched file, for dragging out or opening. */
   function local(id) { const it = byId[id]; return it && cached(it) ? localOf(it) : null; }
   function dragIcon(id) {
@@ -236,7 +248,7 @@ function makePhoneFiles(o) {
     return items.filter(function (it) { return it.kind === 'image' && !it.ready && it.size <= AUTO_BYTES; }).slice(0, AUTO_COUNT).map(function (it) { return it.id; });
   }
 
-  return { list: list, fetch: fetch, local: local, dragIcon: dragIcon, push: push, autoIds: autoIds, serial: serial, adb: o.adb, forget: function () { serialCache = { at: 0, s: '' }; } };
+  return { list: list, fetch: fetch, local: local, adopt: adopt, dragIcon: dragIcon, push: push, autoIds: autoIds, serial: serial, adb: o.adb, forget: function () { serialCache = { at: 0, s: '' }; } };
 }
 
 module.exports = { makePhoneFiles, parseList, freeName, listScript, kindOf, pick };

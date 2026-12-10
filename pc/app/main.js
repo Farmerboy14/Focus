@@ -775,6 +775,22 @@ function setupIpc() {
     broadcast();
     return snapshot();
   });
+  // a picture from the phone ("Make it my wallpaper" on its card)
+  handle('fresh:wallpaper', function (id) {
+    const p = phone && phone.files.local(String(id || ''));
+    if (!p) return { error: 'It\'s gone' };
+    try {
+      let img = nativeImage.createFromBuffer(fs.readFileSync(p));
+      if (img.isEmpty()) return { error: 'Not a picture Focus can use' };
+      const s = img.getSize();
+      if (s.width > 3840) img = img.resize({ width: 3840, quality: 'best' });
+      writeWall(img.toJPEG(92));
+      if (desktop) { desktop.wallChanged(); desktop.tick(); }
+      broadcast();
+      log('desktop: wallpaper from a picture off the phone');
+      return { ok: true };
+    } catch (e) { return { error: 'Couldn\'t' }; }
+  });
   handle('frame:open', function () { openFraming(); return true; });
   handle('frame:close', function () { closeFraming(); return true; });
   handle('frame:save', function (f) {

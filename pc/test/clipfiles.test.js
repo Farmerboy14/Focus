@@ -28,6 +28,9 @@ case "$cmd" in
   "content write"*) d=\${uri%%|*}; n=$(dec "\${uri#*|}"); cat > "$P/$d/$n" ;;
   "content read"*) d=\${uri%%|*}; n=$(dec "\${uri#*|}"); cat "$P/$d/$n" 2>/dev/null || exit 1 ;;
   *"op set"*) echo "$cmd" > "$P/lastset" ;;
+  *"DropActivity"*)
+    t=$(echo "$cmd" | sed -n 's/.*--es token \\([0-9a-f]*\\).*/\\1/p')
+    echo "$t" > "$P/droptoken" ;;
   *"op grab"*)
     t=$(echo "$cmd" | sed -n 's/.*--es token \\([0-9a-f]*\\).*/\\1/p')
     if [ -f "$P/clip/name" ]; then
@@ -117,6 +120,28 @@ test('nothing new on the phone: nothing changes on the PC', async () => {
   await new Promise((r) => setTimeout(r, 6100));   // it waits a little between looks
   await cf.fromPhone();
   assert.strictEqual(pc.set, null);
+});
+
+test('dragged off the phone: the drop spot opens, the phone lets go over it, and the file comes across', async () => {
+  let released = 0;
+  // the phone: when it's let go, whatever was being dragged lands on the drop spot
+  const land = () => {
+    released++;
+    const t = fs.readFileSync(path.join(phone, 'droptoken'), 'utf8').trim();
+    fs.writeFileSync(path.join(phone, 'out', 'O05A4811.jpg'), 'family');
+    fs.writeFileSync(path.join(phone, 'out', 'latest.json'), JSON.stringify({ token: t, status: 'new', items: [{ name: 'O05A4811.jpg', mime: 'image/jpeg', size: 6 }] }));
+  };
+  const r = await cf.dropFromPhone(land);
+  assert.strictEqual(released, 1, 'let go once, after the drop spot was opened');
+  assert.match(fs.readFileSync(calls, 'utf8'), /am start -n com\.caleb\.focus\/\.DropActivity --es token [0-9a-f]{12}/);
+  assert.strictEqual(r.files.length, 1);
+  assert.strictEqual(path.basename(r.files[0].path), 'O05A4811.jpg');
+  assert.strictEqual(fs.readFileSync(r.files[0].path, 'utf8'), 'family');
+  // nothing dropped (an app that won't let its files go): nothing comes, and the phone is let go anyway
+  let let2 = 0;
+  const none = () => { let2++; const t = fs.readFileSync(path.join(phone, 'droptoken'), 'utf8').trim(); fs.writeFileSync(path.join(phone, 'out', 'latest.json'), JSON.stringify({ token: t, status: 'none' })); };
+  assert.strictEqual(await cf.dropFromPhone(none), null);
+  assert.strictEqual(let2, 1);
 });
 
 run();

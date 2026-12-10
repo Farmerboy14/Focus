@@ -88,6 +88,7 @@ public static class FocusPhoneMouse {
     captured = true; vx = 0; over = 0; entryY = p.Y; buttons = 0; lastAlive = Now();
     SetCursorPos(cx, cy);
     Hide();
+    buttons = 0; dragHeld = false;
     double f = y2 > y1 ? (double)(p.Y - y1) / (y2 - y1) : 0.5;
     Say("enter " + f.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture));
   }
@@ -98,7 +99,27 @@ public static class FocusPhoneMouse {
     int x = side == "right" ? edgeX - 4 : edgeX + 4;
     SetCursorPos(x, Math.Max(y1, Math.Min(y2, entryY)));
     Show();
+    // Pushed back off the phone with the left button held: something is being dragged off the phone. The button stays
+    // held on the phone until Focus there is ready to take the drop; "drag up" says when you let go on the PC.
+    if (why == "edge" && (buttons & 1) != 0) { dragHeld = true; buttons = 0; Say("leave drag"); return; }
+    buttons = 0;
     Say("leave " + why);
+  }
+
+  // ---------- carrying a drag on from the phone ----------
+  static volatile bool dragHeld = false;
+  [StructLayout(LayoutKind.Sequential)] struct MOUSEINPUT { public int dx, dy; public uint mouseData, dwFlags, time; public IntPtr extra; }
+  [StructLayout(LayoutKind.Sequential)] struct INPUT { public uint type; public MOUSEINPUT mi; }
+  [DllImport("user32.dll", SetLastError = true)] static extern uint SendInput(uint n, INPUT[] inputs, int size);
+  /** You're still holding the button: press it on the PC too (over the file's card, at x, y), so Windows carries the
+   *  drag on from there. Nothing happens if you've let go. */
+  public static void Press(int x, int y) {
+    if (!dragHeld) { Say("pressed 0"); return; }
+    SetCursorPos(x, y);
+    INPUT[] i = new INPUT[1];
+    i[0].type = 0; i[0].mi.dwFlags = 0x0002;          // MOUSEEVENTF_LEFTDOWN
+    SendInput(1, i, Marshal.SizeOf(typeof(INPUT)));
+    Say("pressed 1");
   }
 
   static IntPtr OnMouse(int code, IntPtr w, IntPtr l) {
@@ -112,6 +133,7 @@ public static class FocusPhoneMouse {
           IntPtr res;
           if (SeamMove(m.pt, m.time, out res)) return res;
         } else if (msg == 0x200) { lastX = m.pt.X; lastY = m.pt.Y; haveLast = true; }
+        if (msg == 0x202 && dragHeld) { dragHeld = false; Say("drag up"); }
         if (msg == 0x201 || msg == 0x204 || msg == 0x207 || msg == 0x20B) down++;
         else if (msg == 0x202 || msg == 0x205 || msg == 0x208 || msg == 0x20C) down = Math.Max(0, down - 1);
         if (msg == 0x200 && armed && down == 0) {
@@ -279,6 +301,8 @@ public static class FocusPhoneMouse {
           seams = list.ToArray();
         }
         else if (p[0] == "clipinfo") Say(ClipInfo());
+        else if (p[0] == "press" && p.Length >= 3) Press(int.Parse(p[1]), int.Parse(p[2]));
+        else if (p[0] == "held") Say("held " + (dragHeld ? 1 : 0));
         else if (p[0] == "alive") lastAlive = Now();
         else if (p[0] == "leave") Leave("asked");
       } catch (Exception) { }
@@ -358,6 +382,16 @@ class PhoneMouse extends EventEmitter {
     const l = parts.join(' ');
     this.last.seams = l;
     this.send(l);
+  }
+  /** Presses the left button at (x, y) (real pixels) if it's still held from a drag off the phone. Resolves true if it did. */
+  press(x, y) {
+    return new Promise((resolve) => {
+      if (!this.child) { resolve(false); return; }
+      const on = (l) => { if (l.indexOf('pressed ') !== 0) return; clearTimeout(t); this.removeListener('line', on); resolve(l === 'pressed 1'); };
+      const t = setTimeout(() => { this.removeListener('line', on); resolve(false); }, 1500);
+      this.on('line', on);
+      this.send('press ' + Math.round(x) + ' ' + Math.round(y));
+    });
   }
   /** What's on the PC's clipboard (see ClipInfo), or null if the helper doesn't answer. */
   clipInfo() {

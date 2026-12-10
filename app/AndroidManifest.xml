@@ -46,6 +46,9 @@
     <activity android:name=".ClipActivity" android:exported="true" android:permission="android.permission.DUMP"
         android:theme="@android:style/Theme.Translucent.NoTitleBar" android:excludeFromRecents="true"
         android:taskAffinity="com.caleb.focus.clip" android:noHistory="true"/>
+    <activity android:name=".DropActivity" android:exported="true" android:permission="android.permission.DUMP"
+        android:theme="@android:style/Theme.Translucent.NoTitleBar" android:excludeFromRecents="true"
+        android:taskAffinity="com.caleb.focus.clip" android:noHistory="true"/>
     <provider android:name=".ClipProvider" android:authorities="com.caleb.focus.clip" android:exported="true"
         android:permission="android.permission.DUMP" android:grantUriPermissions="true"/>
     <!-- The music player: Android lets an app see other apps' music only with notification access (Setup step 5) -->

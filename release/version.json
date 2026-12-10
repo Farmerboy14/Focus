@@ -1,6 +1,6 @@
 {
-  "code": 24,
-  "name": "1.9.1",
-  "notes": "Music player: no more blink when a song changes, and the PC's album covers show.",
+  "code": 25,
+  "name": "1.10",
+  "notes": "Drag pictures and files off your phone onto your PC: hold one, push the mouse off the phone's left edge, and keep going.",
   "apk": "https://raw.githubusercontent.com/Farmerboy14/focus/main/release/Focus.apk"
 }

@@ -1,6 +1,6 @@
 {
-  "version": 43,
-  "name": "1.21",
+  "version": 44,
+  "name": "1.22",
   "minBootstrap": 1,
-  "notes": "Fit your photo (Settings → Wallpaper → Fit photo): drag and zoom your desktop photo so nobody is behind your schedule. It's remembered for that photo."
+  "notes": "Drag a picture or file off your phone straight onto the PC (needs Focus 1.10 on the phone). Pictures from your phone have a Make it my wallpaper button."
 }
