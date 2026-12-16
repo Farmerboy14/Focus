@@ -186,41 +186,106 @@
       if (photos.length && o.onColours) o.onColours(photos[0].img);
     }
 
-    // A taped print as strips hinged one under the next (each turns a little more than the one above it when the
-    // print is pointed at, so the bottom curls off the board instead of the whole print tipping out stiffly).
-    // degrees per hinge, top to bottom: none for the top third, then more and more, about 16 at the bottom edge
-    const BEND = (function () {
-      const N = 18, w = [];
-      for (let k = 0; k < N; k++) w.push(Math.pow(Math.max(0, k - 5), 1.35));
-      const sum = w.reduce(function (a, b) { return a + b; }, 0);
-      return w.map(function (x) { return Math.round(x / sum * 16 * 1000) / 1000; });
-    })();
-    let kidsBands = null;
-    function strips(q, url) {
-      const N = BEND.length, bh = q.h / N, pw = q.w - 2 * q.pad;
-      const sheen = 'linear-gradient(125deg, rgba(255, 255, 255, .10) 0, rgba(255, 255, 255, 0) 38%, rgba(0, 0, 0, 0) 70%, rgba(0, 0, 0, .08) 100%)';
-      let root = null, parent = null;
-      for (let k = 0; k < N; k++) {
-        const band = el('div', 'band');
-        band.style.top = k ? '100%' : '0';
-        band.style.height = bh.toFixed(2) + 'px';
-        band.style.setProperty('--a', BEND[k] + 'deg');
-        const face = el('div', 'face');
-        face.style.height = (bh + (k < N - 1 ? 1 : 0)).toFixed(2) + 'px';   // a hair of overlap: no seams
-        face.style.backgroundSize = q.w.toFixed(1) + 'px ' + q.h.toFixed(1) + 'px';
-        face.style.backgroundPosition = '0 ' + (-k * bh).toFixed(2) + 'px';
-        const sl = el('span', 'slice');
-        sl.style.left = q.pad.toFixed(1) + 'px';
-        sl.style.width = pw.toFixed(1) + 'px';
-        sl.style.top = (q.pad - k * bh).toFixed(2) + 'px';
-        sl.style.height = q.ph.toFixed(1) + 'px';
-        sl.style.backgroundImage = sheen + ', url("' + url + '")';
-        face.appendChild(sl);
-        band.appendChild(face);
-        if (parent) parent.appendChild(band); else root = band;
-        parent = band;
+    // ---------- a taped print bending off the board ----------
+    // Drawn on a canvas a pixel row at a time from a flat picture of the print, so it bends as one sheet (no
+    // seams): the top third by the tape stays flat, below that the paper turns toward you more and more, to
+    // BEND_MAX at the bottom edge, seen with the same perspective as the rest of the wall.
+    const BEND_MAX = 16 * Math.PI / 180, FLAT = 0.33, CURVE = 2.35;
+    function printPicture(q, img, dpr) {
+      const c = doc.createElement('canvas');
+      c.width = Math.max(1, Math.round(q.w * dpr)); c.height = Math.max(1, Math.round(q.h * dpr));
+      const g = c.getContext('2d');
+      g.scale(dpr, dpr);
+      const paper = g.createLinearGradient(0, 0, q.w * 0.36, q.h);
+      paper.addColorStop(0, '#f7f4ee'); paper.addColorStop(0.6, '#efe9df'); paper.addColorStop(1, '#e6dfd2');
+      g.fillStyle = paper;
+      g.fillRect(0, 0, q.w, q.h);
+      const pw = q.w - 2 * q.pad, ph = q.ph, ia = img.naturalWidth / img.naturalHeight, ra = pw / ph;
+      let sw = img.naturalWidth, sh = img.naturalHeight;
+      if (ia > ra) sw = sh * ra; else sh = sw / ra;
+      g.fillStyle = '#222';
+      g.fillRect(q.pad, q.pad, pw, ph);
+      g.imageSmoothingQuality = 'high';
+      g.drawImage(img, (img.naturalWidth - sw) / 2, (img.naturalHeight - sh) / 2, sw, sh, q.pad, q.pad, pw, ph);
+      const sheen = g.createLinearGradient(q.pad, q.pad, q.pad + pw, q.pad + ph);
+      sheen.addColorStop(0, 'rgba(255,255,255,.10)'); sheen.addColorStop(0.38, 'rgba(255,255,255,0)');
+      sheen.addColorStop(0.7, 'rgba(0,0,0,0)'); sheen.addColorStop(1, 'rgba(0,0,0,.08)');
+      g.fillStyle = sheen;
+      g.fillRect(q.pad, q.pad, pw, ph);
+      return c;
+    }
+    function makeCurl(pr, q, img) {
+      const dpr = Math.max(1, doc.defaultView.devicePixelRatio || 1);
+      const mx = Math.ceil(q.w * 0.1), my = Math.ceil(q.h * 0.06);
+      const cv = el('canvas', 'curl');
+      cv.width = Math.round((q.w + 2 * mx) * dpr); cv.height = Math.round((q.h + my) * dpr);
+      cv.style.left = -mx + 'px'; cv.style.width = (q.w + 2 * mx) + 'px'; cv.style.height = (q.h + my) + 'px';
+      const rem = parseFloat(getComputedStyle(doc.documentElement).fontSize) || 16;
+      pr._curl = { cv: cv, pic: printPicture(q, img, dpr), q: q, dpr: dpr, mx: mx, D: 34 * rem, t: 0, target: 0, raf: 0, at: 0 };
+      drawCurl(pr._curl);
+      return cv;
+    }
+    function drawCurl(c) {
+      const g = c.cv.getContext('2d'), q = c.q, dpr = c.dpr, w = q.w, h = q.h;
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.clearRect(0, 0, c.cv.width, c.cv.height);
+      g.imageSmoothingQuality = 'high';
+      if (c.t < 0.0005) { g.drawImage(c.pic, c.mx * dpr, 0); return; }
+      // the bent sheet, sampled down its length: where each point lands on screen and how wide it is there
+      const M = 260, s0 = h * FLAT, cx = w / 2, cy = h / 2, D = c.D, theta = BEND_MAX * c.t;
+      const Y = new Float64Array(M + 1), K = new Float64Array(M + 1);
+      let y = 0, z = 0;
+      for (let i = 0; i <= M; i++) {
+        const s = i * h / M;
+        if (i) {
+          const sm = (i - 0.5) * h / M, u = sm > s0 ? (sm - s0) / (h - s0) : 0, a = theta * Math.pow(u, CURVE);
+          y += Math.cos(a) * h / M; z += Math.sin(a) * h / M;
+        }
+        const k = D / (D - z);
+        K[i] = k; Y[i] = cy + (y - cy) * k;
       }
-      return root;
+      // every screen row is filled from the matching slice of the flat picture: one continuous sheet
+      const sAt = function (yy) {   // position down the paper (0..h) that shows at screen height yy
+        let lo = 0, hi = M;
+        if (yy <= Y[0]) return { s: 0, k: K[0] };
+        if (yy >= Y[M]) return { s: h, k: K[M] };
+        while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (Y[mid] <= yy) lo = mid; else hi = mid; }
+        const f = (yy - Y[lo]) / (Y[hi] - Y[lo]);
+        return { s: (lo + f) * h / M, k: K[lo] + (K[hi] - K[lo]) * f };
+      };
+      const rows = Math.ceil(Y[M] * dpr), pic = c.pic, ps = pic.height / h;
+      for (let r = 0; r < rows; r++) {
+        const top = sAt(r / dpr), bot = sAt((r + 1) / dpr), mid = sAt((r + 0.5) / dpr);
+        const sh = Math.max(0.001, (bot.s - top.s) * ps);
+        const left = (c.mx + cx - cx * mid.k) * dpr, width = w * mid.k * dpr;
+        g.drawImage(pic, 0, top.s * ps, pic.width, sh, left, r, width, 1);
+      }
+    }
+    /** Eases the print toward lifted (1) or flat (0), with no bounce. */
+    function lift(pr, to) {
+      const c = pr._curl;
+      if (!c) return;
+      c.target = to;
+      pr.classList.toggle('lifted', to > 0);
+      if (c.raf) return;
+      c.at = performance.now();
+      const step = function (now) {
+        const dt = Math.min(64, now - c.at);
+        c.at = now;
+        c.t += (c.target - c.t) * (1 - Math.exp(-dt / 130));
+        if (Math.abs(c.target - c.t) < 0.003) c.t = c.target;
+        drawCurl(c);
+        c.raf = c.t === c.target ? 0 : requestAnimationFrame(step);
+      };
+      c.raf = requestAnimationFrame(step);
+    }
+    function flatten(pr) {
+      const c = pr && pr._curl;
+      if (!c) return;
+      if (c.raf) cancelAnimationFrame(c.raf);
+      c.raf = 0; c.t = c.target = 0;
+      pr.classList.remove('lifted');
+      drawCurl(c);
     }
 
     function relayout() {
@@ -241,9 +306,7 @@
         photo.style.left = photo.style.right = photo.style.top = q.pad.toFixed(1) + 'px';
         photo.style.height = q.ph.toFixed(1) + 'px';
         const card = el('div', 'paper', [photo]);
-        if (q.fast !== 'pin') kidsBands = strips(q, p.url);
         const kids = [card];
-        if (kidsBands) { kids.push(kidsBands); kidsBands = null; }
         if (q.fast === 'pin') {
           const pin = el('i', 'pin ' + q.pin);
           pin.style.left = (q.at * 100).toFixed(1) + '%';
@@ -265,6 +328,7 @@
         pr.style.width = q.w.toFixed(1) + 'px'; pr.style.height = q.h.toFixed(1) + 'px';
         pr.style.setProperty('--r', q.rot + 'deg');
         pr.dataset.i = String(i);
+        if (q.fast !== 'pin') pr.insertBefore(makeCurl(pr, q, p.img), pr.children[1] || null);
         o.board.appendChild(pr);
       });
       if (photos.length || sig !== null) readyResolve();
@@ -348,6 +412,7 @@
         o.board.querySelectorAll('.print.away').forEach(function (e) { e.classList.remove('away'); });
         const pr = o.board.querySelector('.print[data-i="' + i + '"]');
         stopSwing(pr);
+        flatten(pr);
         V.classList.add('snap');
         place(t);
         frame.style.transform = fromPrint(i, t);
@@ -482,11 +547,17 @@
         return -dir;   // the bottom swinging right is a turn the other way about the pin
       };
       o.board.addEventListener('mouseover', function (e) {
+        if (open) return;
+        const tp = e.target.closest('.print.taped');
+        if (tp && !(e.relatedTarget && tp.contains(e.relatedTarget))) lift(tp, 1);
         const pr = e.target.closest('.print.pinned');
         if (!pr || (e.relatedTarget && pr.contains(e.relatedTarget))) return;
         brush(pr, push(e, pr, true), 1);
       });
       o.board.addEventListener('mouseout', function (e) {
+        if (open || (V && e.relatedTarget && V.contains(e.relatedTarget))) return;   // the photo came up close: nothing brushed it
+        const tp = e.target.closest('.print.taped');
+        if (tp && !(e.relatedTarget && tp.contains(e.relatedTarget))) lift(tp, 0);
         const pr = e.target.closest('.print.pinned');
         if (!pr || (e.relatedTarget && pr.contains(e.relatedTarget))) return;
         brush(pr, push(e, pr, false), 0.45);

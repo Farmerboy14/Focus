@@ -150,8 +150,10 @@ app.whenReady().then(async function () {
     for (let i = 0; i < 12 && !upClose; i++) { await sleep(150); upClose = await w.webContents.executeJavaScript('document.getElementById("viewer").classList.contains("open")'); }
     ok(upClose, 'clicking a print through the desktop brings it up close');
     await sleep(700);   // (Chromium drops the wheel while the photo is still flying up)
-    d.input('w ' + pc[0] + ' ' + pc[1] + ' -120'); await sleep(500);
-    const vc = await w.webContents.executeJavaScript('document.querySelector(".vcount").textContent');
+    d.input('w ' + pc[0] + ' ' + pc[1] + ' -120');
+    // (with software drawing here the blur behind the photo keeps the page busy, so the wheel can come a bit late)
+    let vc = '';
+    for (let i = 0; i < 30 && vc !== '2 of ' + wallPics.length; i++) { await sleep(150); vc = await w.webContents.executeJavaScript('document.querySelector(".vcount").textContent'); }
     ok(vc === '2 of ' + wallPics.length, 'the scroll wheel goes to the next one (' + vc + ')');
     d.input('d 30 30'); await sleep(60); d.input('u 30 30'); await sleep(700);
     ok(!(await w.webContents.executeJavaScript('document.getElementById("viewer").classList.contains("open")')), 'a click puts it back on the wall');

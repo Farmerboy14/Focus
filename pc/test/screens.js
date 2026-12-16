@@ -150,9 +150,9 @@ async function shot(page, name) {
     console.log('pinned print swung ' + deg.toFixed(1) + ' degrees about its pin and settled');
     await w.mouse.move((tb[0] + tb[2]) / 2, (tb[1] + tb[3]) / 2); await w.waitForTimeout(800);
     await w.screenshot({ path: path.join(OUT, '41b-wall-tape-lift.png'), clip: { x: tb[0] - 60, y: tb[1] - 40, width: tb[2] - tb[0] + 120, height: tb[3] - tb[1] + 80 } });
-    // it bends: the strips by the tape stay flat, the ones toward the bottom turn more and more
-    const lift = await w.evaluate((i) => [...document.querySelectorAll('.print')[i].querySelectorAll('.band')].map((b) => { const t = getComputedStyle(b).transform; return t === 'none' ? 'flat' : t.slice(0, 8); }), ti);
-    if (!(lift[0] === 'flat' || /^matrix\(/.test(lift[0])) || !/matrix3d/.test(lift[lift.length - 1])) throw new Error('the taped print didn\'t bend at the bottom: ' + lift.join(' '));
+    // it bends as one sheet: drawn on its canvas, fully lifted while pointed at, flat again after
+    const lift = await w.evaluate((i) => { const pr = document.querySelectorAll('.print')[i]; return { t: pr._curl && pr._curl.t, canvas: !!pr.querySelector('canvas.curl') }; }, ti);
+    if (!lift.canvas || !(lift.t > 0.95)) throw new Error('the taped print didn\'t bend: ' + JSON.stringify(lift));
     await shot(w, '41-wall-hover');
     const c = boxes.prints[3];
     await w.mouse.click((c[0] + c[2]) / 2, (c[1] + c[3]) / 2); await w.waitForTimeout(900); await shot(w, '42-wall-up-close');

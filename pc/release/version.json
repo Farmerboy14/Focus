@@ -1,6 +1,6 @@
 {
-  "version": 49,
-  "name": "1.23.3",
+  "version": 50,
+  "name": "1.23.4",
   "minBootstrap": 1,
-  "notes": "Photo wall: taped photos bend gently off the board"
+  "notes": "Photo wall: taped photos bend as one sheet, no lines"
 }
