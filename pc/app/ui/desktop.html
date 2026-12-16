@@ -100,6 +100,64 @@
     background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .16); }
   .framecard button:hover { background: rgba(255, 255, 255, .14); }
   .framecard button.go { background: rgb(var(--ice-rgb)); border-color: transparent; color: #0b0d12; font-weight: 500; }
+
+  /* ---------- the photo wall: prints pinned to a dark linen board, clear of the schedule ---------- */
+  body.walled .wall { background-color: #2a2622;
+    background-image:
+      radial-gradient(ellipse 50% 60% at var(--lx, 32%) var(--ly, 45%), rgba(255, 220, 178, .2), rgba(255, 220, 178, .07) 50%, transparent 78%),
+      radial-gradient(ellipse 110% 95% at var(--lx, 32%) var(--ly, 45%), transparent 40%, rgba(0, 0, 0, .5) 100%),
+      var(--linen, none);
+    background-size: auto, auto, auto; background-repeat: no-repeat, no-repeat, repeat; background-position: center; }
+  body.walled .shade { background: linear-gradient(to left, rgba(0, 0, 0, .34) 0, rgba(0, 0, 0, .22) 40rem, rgba(0, 0, 0, 0) 54rem); }
+  body.walled.side-left .shade { background: linear-gradient(to right, rgba(0, 0, 0, .34) 0, rgba(0, 0, 0, .22) 40rem, rgba(0, 0, 0, 0) 54rem); }
+  .board { position: absolute; inset: 0; display: none; }
+  body.walled .board { display: block; }
+  .print { position: absolute; transform: rotate(var(--r)); border-radius: .12rem; cursor: pointer;
+    background: linear-gradient(160deg, #f7f4ee 0%, #efe9df 60%, #e6dfd2 100%);
+    box-shadow: 0 .06rem .1rem rgba(0, 0, 0, .35), 0 .5rem 1rem rgba(0, 0, 0, .32), 0 1.4rem 2.6rem rgba(0, 0, 0, .22);
+    transition: transform .5s var(--spring), box-shadow .5s ease, opacity .3s ease; }
+  .print .ph { position: absolute; background: #222 center / cover no-repeat; }
+  /* a little sheen, as if the light catches the paper */
+  .print .ph::after { content: ''; position: absolute; inset: 0; background: linear-gradient(125deg, rgba(255, 255, 255, .10) 0, rgba(255, 255, 255, 0) 38%, rgba(0, 0, 0, 0) 70%, rgba(0, 0, 0, .08) 100%); }
+  .print:hover { transform: translateY(-.55rem) rotate(calc(var(--r) * .35)) scale(1.05); z-index: 20;
+    box-shadow: 0 .1rem .2rem rgba(0, 0, 0, .3), 0 1.2rem 2rem rgba(0, 0, 0, .38), 0 2.6rem 4.4rem rgba(0, 0, 0, .3); }
+  .print.away { opacity: 0; transition: opacity .12s ease; }
+  .pin { position: absolute; width: 1rem; height: 1rem; margin: -.5rem 0 0 -.5rem; border-radius: 50%; z-index: 2;
+    background: radial-gradient(circle at 34% 30%, rgba(255, 255, 255, .85) 0, rgba(255, 255, 255, 0) 32%), var(--pin);
+    box-shadow: inset -.08rem -.12rem .2rem rgba(0, 0, 0, .35), .22rem .34rem .32rem rgba(0, 0, 0, .45); }
+  .pin.brass { --pin: radial-gradient(circle at 40% 38%, #e6c77e, #a5793a 70%, #6e4e22); }
+  .pin.red { --pin: radial-gradient(circle at 40% 38%, #d0634f, #94321f 70%, #5c1d12); }
+  .pin.ivory { --pin: radial-gradient(circle at 40% 38%, #fbf6ea, #d9cfba 70%, #a89c84); }
+  .pin.sage { --pin: radial-gradient(circle at 40% 38%, #a9b996, #6c7c5c 70%, #43503a); }
+  .tape { position: absolute; top: .15rem; width: 34%; min-width: 3.2rem; height: 1.45rem; z-index: 2;
+    background: linear-gradient(180deg, rgba(240, 232, 212, .78), rgba(226, 216, 192, .7));
+    box-shadow: 0 .05rem .15rem rgba(0, 0, 0, .18);
+    clip-path: polygon(0 6%, 3% 0, 6% 9%, 9% 1%, 94% 0, 97% 8%, 100% 2%, 98% 50%, 100% 96%, 96% 91%, 93% 100%, 6% 100%, 3% 92%, 0 99%, 2% 50%); }
+  /* up close */
+  .viewer { position: fixed; inset: 0; z-index: 60; pointer-events: none; }
+  .viewer.open { pointer-events: auto; cursor: pointer; }
+  .vback { position: absolute; inset: 0; background: rgba(12, 10, 9, 0); transition: background .45s ease, backdrop-filter .45s ease; }
+  .viewer.open .vback { background: rgba(12, 10, 9, .74); backdrop-filter: blur(.9rem) saturate(.9); }
+  .vframe { position: absolute; left: 0; top: 0; width: 1px; height: 1px; opacity: 0; box-sizing: content-box; padding: .7rem; margin: -.7rem 0 0 -.7rem;
+    background: #f4f0e8; border-radius: .2rem; box-shadow: 0 2rem 5rem rgba(0, 0, 0, .55), 0 .4rem 1rem rgba(0, 0, 0, .35); transform: scale(.6);
+    transition: transform .5s cubic-bezier(.2, .9, .2, 1), opacity .25s ease, left .35s var(--emph), top .35s var(--emph), width .35s var(--emph), height .35s var(--emph); }
+  .viewer.open .vframe { opacity: 1; transform: none; }
+  .vimg { display: block; width: 100%; height: 100%; object-fit: cover; transition: opacity .14s ease; }
+  .viewer.swap .vimg { opacity: 0; }
+  .viewer.snap .vframe, .viewer.snap .vback { transition: none !important; }
+  .vbtn { position: absolute; display: grid; place-items: center; width: 3.6rem; height: 3.6rem; border-radius: 50%; color: #fff; cursor: pointer; opacity: 0;
+    background: rgba(255, 255, 255, .08); border: 1px solid rgba(255, 255, 255, .18); transition: opacity .3s ease .1s, background-color .2s ease, transform .3s var(--spring); }
+  .viewer.open .vbtn, .viewer.open .vcount { opacity: 1; }
+  .vbtn:hover { background: rgba(255, 255, 255, .18); transform: scale(1.06); }
+  .vbtn svg { width: 1.5rem; height: 1.5rem; }
+  .vbtn.prev { left: 3rem; top: 50%; margin-top: -1.8rem; }
+  .vbtn.next { right: 3rem; top: 50%; margin-top: -1.8rem; }
+  .vbtn.close { right: 3rem; top: 2.6rem; width: 3rem; height: 3rem; }
+  .vbtn.close svg { width: 1.2rem; height: 1.2rem; }
+  .vcount { position: absolute; left: 0; right: 0; bottom: 2rem; text-align: center; font-family: var(--mono); font-size: .8rem; letter-spacing: .18em; color: rgba(255, 255, 255, .6); opacity: 0; transition: opacity .3s ease; }
+  body.still .viewer { display: none; }
+  body.bare .col { visibility: hidden; }
+  body.walled.framing .board { display: none; }
   #music { margin-top: 1.2rem; }
   body.music-on #musicAct { display: none; }
   body.still #music { display: none; }
@@ -107,6 +165,7 @@
 </head>
 <body>
 <div class="wall" id="wall" aria-hidden="true"></div>
+<div class="board" id="board"></div>
 <div class="framecard" id="frameCard" role="dialog" aria-label="Fit your photo">
   <div class="fc-title">Fit your photo</div>
   <p>Drag the photo to move it and scroll to zoom, so nobody's face is behind your schedule.</p>
@@ -138,10 +197,19 @@
   </section>
   <section class="verse hit" id="verseBox" title="Read the chapter"><q id="verse"></q><span id="ref"></span></section>
 </main>
+<div class="viewer" id="viewer" aria-hidden="true">
+  <div class="vback"></div>
+  <div class="vframe"><img class="vimg" alt=""></div>
+  <button class="vbtn prev" data-v="prev" title="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
+  <button class="vbtn next" data-v="next" title="Next"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button>
+  <button class="vbtn close" data-v="close" title="Put it back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  <div class="vcount"></div>
+</div>
 <script src="../lib/schedule.js"></script>
 <script src="../lib/bible.js"></script>
 <script src="common.js"></script>
 <script src="palette.js"></script>
+<script src="photowall.js"></script>
 <script src="desktop.js"></script>
 <script src="music.js"></script>
 </body>

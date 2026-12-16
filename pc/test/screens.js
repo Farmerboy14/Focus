@@ -36,6 +36,7 @@ function backend(T) {
       now: t, sched: model.sched, cur: S.current(model.sched, t), today: S.dayOf(t), slots: S.slots(model.sched, t), upcoming: S.upcoming(model.sched, t, 3),
       nextFree: S.nextFree(model.sched, t), pc: model.pc, ytUsedMin: 7, steps: [true, false, false], settings: model.settings, paused: 0,
       pair: { code: 'K7QM-2XPA-9RTB-HW4E', status: 'live', lastMessage: t - 120000, lastHeard: t }, version: { name: '1.0', version: 1, pending: '' },
+      wall: process.env.WALLDIR ? { on: true, sig: 'test', n: fs.readdirSync(process.env.WALLDIR).filter((f) => /\.jpg$/.test(f)).length } : { on: false, sig: '', n: 0 },
       seen: Object.keys(model.seen).map((k) => ({ exe: k, title: model.seen[k].title })), reasons: [{ t: t - 600000, exe: 'chrome', why: 'look up the supplier invoice portal' }], platform: 'win32', desk: { mode: 'live', why: '' }
     };
   };
@@ -52,6 +53,8 @@ function backend(T) {
           phone: process.env.MUSIC === 'both' ? { device: 'phone', title: 'Goodness of God', artist: 'Bethel Music', album: 'Victory', playing: false, position: 20000, duration: 296000, at: Date.now(), art: '' } : null,
           phoneAllowed: true, phoneApp: true };
       }
+      case 'wall:list': return { photos: fs.readdirSync(process.env.WALLDIR).filter((f) => /\.jpg$/.test(f)).sort().map((f) => ({ id: f, v: 1 })) };
+      case 'wall:photo': return 'data:image/jpeg;base64,' + fs.readFileSync(path.join(process.env.WALLDIR, arg.full ? '' : '.thumbs', arg.id)).toString('base64');
       case 'theme:photo': return process.env.WALL ? 'data:image/jpeg;base64,' + fs.readFileSync(process.env.WALL).toString('base64') : '';
       case 'desk:image': return 'data:' + (/png$/.test(arg) ? 'image/png' : 'image/jpeg') + ';base64,' + fs.readFileSync(path.join(__dirname, '..', 'app', 'res', 'img', arg)).toString('base64');
       case 'journal:unlock': return { entries: journal };
@@ -82,6 +85,7 @@ async function shot(page, name) {
   const browser = await chromium.launch();
   const errors = [];
   let lastCtx = null;
+  const leftSideW = async (pg) => { await pg.evaluate(async () => { const s = await window.__invoke('state:get'); s.settings = Object.assign({}, s.settings, { deskSide: 'left' }); window.__emit('state', s); }); await pg.waitForTimeout(300); };
   async function open(file, size, T) {
     // one page at a time: the desktop pages animate space, and old ones would keep drawing in the background
     if (lastCtx) await lastCtx.close().catch(function () { });
@@ -108,6 +112,25 @@ async function shot(page, name) {
   }
 
   // Main window, in Ledger deep work
+  if (process.env.WALLDIR) {
+    // The photo wall: clear of the schedule, a print lifts under the pointer, and a click brings it up close
+    let w = await open('desktop.html', { width: 1920, height: 1080 }, new Date(2026, 11, 15, 21, 11).getTime());
+    await w.waitForTimeout(1500); await shot(w, '40-wall-1080p');
+    const boxes = await w.evaluate(() => { const c = document.querySelector('.col').getBoundingClientRect(); return { col: c.left, prints: [...document.querySelectorAll('.print')].map((e) => e.getBoundingClientRect()).map((r) => [r.left, r.top, r.right, r.bottom]) }; });
+    if (boxes.prints.length !== 10) throw new Error('expected 10 prints, got ' + boxes.prints.length);
+    boxes.prints.forEach((r) => { if (r[2] > boxes.col - 8 || r[0] < 0 || r[1] < 0 || r[3] > 1080 - 40) throw new Error('a print is off the wall or under the schedule: ' + r + ' col ' + boxes.col); });
+    const c = boxes.prints[3]; await w.mouse.move((c[0] + c[2]) / 2, (c[1] + c[3]) / 2); await shot(w, '41-wall-hover');
+    await w.mouse.click((c[0] + c[2]) / 2, (c[1] + c[3]) / 2); await w.waitForTimeout(900); await shot(w, '42-wall-up-close');
+    await w.click('.vbtn.next'); await w.waitForTimeout(900); await shot(w, '43-wall-next');
+    await w.mouse.click(200, 200); await w.waitForTimeout(800); await shot(w, '44-wall-back');
+    w = await open('desktop.html', { width: 1920, height: 1080 }, MON(6, 55)); await shot(w, '45-wall-god');
+    w = await open('desktop.html', { width: 1366, height: 768 }, MON(13, 20)); await leftSideW(w); await shot(w, '46-wall-laptop-left');
+    w = await open('desktop.html', { width: 2560, height: 1440 }, MON(19, 50)); await shot(w, '47-wall-1440p');
+    w = await open('desktop.html?still=1&bare=1', { width: 1920, height: 1080 }, MON(10, 20)); await shot(w, '48-wall-bare');
+    if (errors.length) { console.log(errors.join('\n')); process.exit(1); }
+    await browser.close();
+    return;
+  }
   let p = await open('index.html', { width: 1100, height: 720 }, MON(10, 20));
   await shot(p, '01-home-work');
   await p.click('[data-go=today]'); await p.waitForTimeout(400); await shot(p, '02-today');

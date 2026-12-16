@@ -206,6 +206,7 @@ function snapshot() {
     ytUsedMin: Math.floor(P.ytUsedSec(model, t) / 60),
     steps: model.steps[day] || [false, false, false],
     settings: model.settings,
+    wall: wallInfo(),
     paused: model.pausedUntil > t ? model.pausedUntil : 0,
     pair: { code: fc.formatCode(model.pair.code), status: link ? link.status : 'off', lastMessage: link ? link.lastMessage : 0, lastHeard: link ? link.lastHeard : 0 },
     version: { name: VERSION.name, version: VERSION.version, fellBack: !!BOOT.fellBack, pending: pendingUpdate ? pendingUpdate.name : '' },
@@ -396,8 +397,15 @@ function tick() {
     broadcast();
   }
   for (const h in lastMinimize) if (t - lastMinimize[h] > 60000) delete lastMinimize[h];
+  // photos put in or taken out of the wall folder
+  if (++wallTicks % 6 === 0) {
+    const w = wallInfo(), k = w.on + ':' + w.sig;
+    if (lastWallKey && k !== lastWallKey) wallChanged();
+    lastWallKey = k;
+  }
   if (desktop) desktop.tick();
 }
+let wallTicks = 0, lastWallKey = '';
 
 // ---------- the wallpaper ----------
 
@@ -428,7 +436,8 @@ function writeWall(buf) {
  * profile (a camera's ProPhoto or Adobe RGB look green and washed out to anything that ignores it, like Electron's
  * own image tools), onto an sRGB canvas.
  */
-async function trueColourJpeg(file) {
+async function trueColourJpeg(file, max) {
+  max = max || 3840;
   const w = new BrowserWindow({ show: false, width: 200, height: 200, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
   try {
     await w.loadFile(ui('convert.html'));
@@ -436,7 +445,7 @@ async function trueColourJpeg(file) {
     const out = await w.webContents.executeJavaScript('(async function () {' +
       'const img = new Image(); img.src = ' + JSON.stringify(url) + '; await img.decode();' +
       'const bmp = await createImageBitmap(img);' +
-      'const k = Math.min(1, 3840 / Math.max(bmp.width, bmp.height));' +
+      'const k = Math.min(1, ' + Number(max) + ' / Math.max(bmp.width, bmp.height));' +
       'const c = document.createElement("canvas"); c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k));' +
       'const g = c.getContext("2d"); g.imageSmoothingQuality = "high"; g.drawImage(bmp, 0, 0, c.width, c.height); bmp.close();' +
       'return c.toDataURL("image/jpeg", 0.93); })()');
@@ -506,7 +515,51 @@ function deskKey() {
   const cur = S.current(model.sched, t);
   return S.dayKey(t) + '|' + cur.preset + '|' + cur.title + '|' + cur.start + '|' + (cur.note || '') + '|' +
     S.upcoming(model.sched, t, 5).map(function (x) { return x.start + x.title + x.preset; }).join(',') + '|' + (clouds ? clouds.info().at : 0) +
-    '|' + model.settings.themePhotoAt + '|' + JSON.stringify(model.settings.photoFrame || null);
+    '|' + model.settings.themePhotoAt + '|' + JSON.stringify(model.settings.photoFrame || null) + '|' + JSON.stringify(wallInfo());
+}
+
+// ---------- the photo wall ----------
+// Several photos pinned up beside the schedule instead of one wallpaper. They live in your Focus folder
+// (wall-photos, never uploaded); small copies for the wall are kept in wall-photos/.thumbs. Drop pictures in the
+// folder or add them from Settings. On by itself once there are two or more, unless you've turned it off.
+const WALL_DIR = path.join(USER_DIR, 'wall-photos');
+const WALL_EXT = /\.(jpe?g|png|webp)$/i;
+let wallCache = { at: 0, files: [] };
+function wallFiles() {
+  if (Date.now() - wallCache.at < 2000) return wallCache.files;
+  let files = [];
+  try {
+    files = fs.readdirSync(WALL_DIR).filter(function (f) { return f[0] !== '.' && WALL_EXT.test(f); })
+      .map(function (f) { const st = fs.statSync(path.join(WALL_DIR, f)); return { id: f, v: Math.round(st.mtimeMs), size: st.size }; })
+      .filter(function (f) { return f.size > 100 && f.size < 80 * 1024 * 1024; })
+      .sort(function (a, b) { return a.id.localeCompare(b.id, undefined, { numeric: true }); })
+      .slice(0, 40);
+  } catch (e) { files = []; }
+  wallCache = { at: Date.now(), files: files };
+  return files;
+}
+function wallInfo() {
+  const files = wallFiles();
+  const want = model.settings.deskWall;
+  const on = files.length > 0 && (want === true || (want !== false && files.length >= 2));
+  const sig = require('crypto').createHash('sha1').update(files.map(function (f) { return f.id + ':' + f.v; }).join('|')).digest('hex').slice(0, 12);
+  return { on: on, n: files.length, sig: sig };
+}
+function wallChanged() {
+  wallCache.at = 0;
+  if (desktop) { desktop.wallChanged(); desktop.tick(); }
+  broadcast();
+}
+/** The small copy of a wall photo, made the first time it's asked for (in true colours, like the wallpaper). */
+async function wallThumb(f) {
+  const dir = path.join(WALL_DIR, '.thumbs');
+  const out = path.join(dir, f.id.replace(WALL_EXT, '') + '.jpg');
+  try { if (fs.statSync(out).mtimeMs >= f.v - 1000) return fs.readFileSync(out); } catch (e) { }
+  const jpg = await trueColourJpeg(path.join(WALL_DIR, f.id), 800);
+  if (!jpg) return null;
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(out, jpg);
+  return jpg;
 }
 
 // ---------- "Fit your photo" ----------
@@ -742,8 +795,11 @@ function setupIpc() {
     if (a.deskStyle === 'live' || a.deskStyle === 'picture') { model.settings.deskStyle = a.deskStyle; desk = true; }
     if (a.deskSecond === 'day' || a.deskSecond === 'same') { model.settings.deskSecond = a.deskSecond; desk = true; }
     if (typeof a.phoneWifi === 'boolean') model.settings.phoneWifi = a.phoneWifi;
+    let wallMoved = 'deskSide' in a;
+    if (typeof a.deskWall === 'boolean') { model.settings.deskWall = a.deskWall; wallMoved = true; }
     store.save();
     if (desk && desktop) desktop.apply();
+    if (wallMoved && desktop) desktop.wallChanged();
     broadcast();
     return snapshot();
   });
@@ -845,6 +901,49 @@ function setupIpc() {
     closeFraming();
     return true;
   });
+  handle('wall:list', function () { return { photos: wallFiles().map(function (f) { return { id: f.id, v: f.v }; }) }; });
+  handle('wall:photo', async function (a) {
+    const f = wallFiles().filter(function (x) { return a && x.id === a.id; })[0];
+    if (!f) return '';
+    try {
+      if (a.full) {
+        const buf = fs.readFileSync(path.join(WALL_DIR, f.id));
+        return 'data:' + imageMime(buf) + ';base64,' + buf.toString('base64');
+      }
+      const jpg = await wallThumb(f);
+      return jpg ? 'data:image/jpeg;base64,' + jpg.toString('base64') : '';
+    } catch (e) { log('wall: ' + f.id + ': ' + e.message); return ''; }
+  });
+  // Adding photos: each is redrawn in true colours (a camera's colour profile honoured) at most 2560 across.
+  handle('wall:add', async function () {
+    const owner = BrowserWindow.getFocusedWindow() || undefined;
+    const r = await electron.dialog.showOpenDialog(owner, { title: 'Pin up photos', properties: ['openFile', 'multiSelections'],
+      filters: [{ name: 'Pictures', extensions: ['jpg', 'jpeg', 'png', 'webp', 'avif', 'bmp'] }] });
+    if (r.canceled || !r.filePaths || !r.filePaths.length) return { canceled: true };
+    fs.mkdirSync(WALL_DIR, { recursive: true });
+    let added = 0;
+    const stamp = Date.now();
+    for (const f of r.filePaths.slice(0, 40)) {
+      try {
+        if (fs.statSync(f).size > 80 * 1024 * 1024) continue;
+        const jpg = await trueColourJpeg(f, 2560);
+        if (!jpg) continue;
+        fs.writeFileSync(path.join(WALL_DIR, stamp + '-' + String(added + 1).padStart(2, '0') + '.jpg'), jpg);
+        added++;
+      } catch (e) { log('wall: couldn\'t add ' + f + ': ' + e.message); }
+    }
+    if (added && model.settings.deskWall !== true) { model.settings.deskWall = true; store.save(); }
+    log('wall: added ' + added + ' photo' + (added === 1 ? '' : 's'));
+    wallChanged();
+    return { added: added, state: snapshot() };
+  });
+  handle('wall:folder', function () {
+    fs.mkdirSync(WALL_DIR, { recursive: true });
+    shell.openPath(WALL_DIR);
+    // anything you put in or take out there shows up on the wall a moment later
+    setTimeout(wallChanged, 1500);
+    return true;
+  });
   handle('theme:photo', function () {
     try {
       const buf = fs.readFileSync(wallPath());
@@ -937,7 +1036,7 @@ function init() {
   desktop = makeDesktop({
     electron: electron, watcher: watcher, log: log, baseWeb: baseWeb, uiFile: ui, resFile: res, userDir: USER_DIR,
     model: model, save: function () { store.save(); }, schedKey: deskKey, broadcast: broadcast,
-    input: new DeskInput(log, USER_DIR), adoptWall: adoptWall, wallFile: function () { return fs.existsSync(wallPath()) ? wallPath() : null; }
+    input: new DeskInput(log, USER_DIR), adoptWall: adoptWall, wallInfo: wallInfo, wallFile: function () { return fs.existsSync(wallPath()) ? wallPath() : null; }
   });
   desktop.apply();
   // The night sky (Earth, clouds, flights) is no longer on the desktop, so nothing is downloaded for it.

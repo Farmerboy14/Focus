@@ -1,0 +1,368 @@
+// A wall of photos pinned up beside your schedule: prints on a dark linen board, kept clear of the column on
+// the side, each held by a pin or a strip of tape and turned a little. Point at one and it lifts; click it and it
+// comes up close (the scroll wheel or the arrows go through the rest; a click anywhere puts it back).
+// layout() is pure (sizes in, places out) so it can be tested in Node; mount() runs it on the desktop page.
+(function (root) {
+  'use strict';
+
+  function hash(s) {
+    let h = 2166136261 >>> 0;
+    s = String(s);
+    for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+    return h >>> 0;
+  }
+  function rng(seed) {
+    let s = (seed >>> 0) || 0x9E3779B9;
+    return function () { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; };
+  }
+  const sum = function (a) { return a.reduce(function (x, y) { return x + y; }, 0); };
+
+  const PAD = 0.045;    // a print's white border, as a share of the photo's height
+  const CHIN = 0.17;   // an instant print's deeper bottom border
+
+  /** Every way to cut n photos, in order, into r rows (for a handful of photos; more use greedy()). */
+  function compositions(n, r, cb) {
+    const runs = [];
+    (function rec(start, left) {
+      if (left === 1) { runs.push(n - start); cb(runs.slice()); runs.pop(); return; }
+      for (let k = 1; k <= n - start - (left - 1); k++) { runs.push(k); rec(start + k, left - 1); runs.pop(); }
+    })(0, r);
+  }
+  /** Rows of about equal width, filled in order. */
+  function greedy(widths, r) {
+    const target = sum(widths) / r, out = [];
+    let c = 0, w = 0;
+    widths.forEach(function (x, i) {
+      const rowsLeft = r - out.length, left = widths.length - i;
+      if (c && (w + x / 2 > target || left < rowsLeft) && out.length < r - 1) { out.push(c); c = 0; w = 0; }
+      c++; w += x;
+    });
+    out.push(c);
+    return out;
+  }
+
+  /**
+   * Places the photos in `free` ({x, y, w, h}, px). photos: [{id, a}] with a = width / height.
+   * Returns one entry per photo: the print's box before it's turned (x, y, w, h), the photo inside it (pad, ph),
+   * the turn (rot, degrees), what holds it up (fast: 'pin' | 'tape', and pin colour / where), in a steady
+   * arrangement: the same photos in the same space always land in the same places.
+   */
+  function layout(photos, free) {
+    const n = photos.length;
+    if (!n || !(free.w > 60) || !(free.h > 60)) return [];
+    const kind = photos.map(function (p) { return hash(p.id + 'k') % 3 === 0 ? 'print' : 'instant'; });
+    const uw = function (i) { return photos[i].a + 2 * PAD; };
+    const uh = function (i) { return 1 + PAD + (kind[i] === 'instant' ? CHIN : PAD); };
+    const gx = Math.max(10, free.w * 0.024), gy = Math.max(10, free.h * 0.022);
+
+    // The size every photo can have (the same height for all, like real prints), for each way of making rows
+    let best = null;
+    const tryRows = function (counts) {
+      let i = 0, ph = Infinity, tall = 0;
+      const runs = counts.map(function (c) {
+        const idx = [];
+        let w = 0, h = 0;
+        for (let k = 0; k < c; k++, i++) { idx.push(i); w += uw(i); h = Math.max(h, uh(i)); }
+        ph = Math.min(ph, (free.w - gx * (c + 1)) / w);
+        tall += h;
+        return { idx: idx, w: w, h: h };
+      });
+      // a row may hang a little over the deep bottom border of the row above (never over a photo)
+      ph = Math.min(ph, (free.h - gy * (counts.length + 1)) / (tall - (counts.length - 1) * CHIN * 0.5));
+      if (!(ph > 0)) return;
+      const ws = runs.map(function (x) { return x.w; });
+      const even = Math.max.apply(null, ws) / Math.min.apply(null, ws);   // rows of like width look pinned with care
+      const score = ph / Math.pow(even, 0.12);
+      if (!best || score > best.score) best = { score: score, ph: ph, runs: runs };
+    };
+    for (let r = 1; r <= Math.min(n, 6); r++) {
+      if (n <= 14) compositions(n, r, tryRows);
+      else tryRows(greedy(photos.map(function (p, i) { return uw(i); }), r));
+    }
+    if (!best) return [];
+
+    const R = rng(hash(photos.map(function (p) { return p.id; }).join('|') + '|' + Math.round(free.w) + 'x' + Math.round(free.h)));
+    const ph = best.ph * 0.95;   // room to turn and wander a little
+    const rowH = best.runs.map(function (run) { return run.h * ph; });
+    const gapY = (free.h - sum(rowH)) / (best.runs.length + 1);
+    const PINS = ['brass', 'red', 'ivory', 'brass', 'sage'];
+    const out = [];
+    let y = free.y + gapY, flip = R() < 0.5 ? 1 : -1;
+    best.runs.forEach(function (run, ri) {
+      const widths = run.idx.map(function (i) { return uw(i) * ph; });
+      const gapX = (free.w - sum(widths)) / (run.idx.length + 1);
+      let x = free.x + gapX + (R() - 0.5) * gapX * 0.5 * (ri % 2 ? 1 : -1);
+      run.idx.forEach(function (i, k) {
+        const s = 0.94 + R() * 0.1;
+        const pph = ph * s, w = uw(i) * pph, h = uh(i) * pph;
+        let cx = x + widths[k] / 2 + (R() - 0.5) * gapX * 0.45;
+        let cy = y + rowH[ri] / 2 + (R() - 0.5) * gapY * 0.7;
+        flip = R() < 0.78 ? -flip : flip;
+        const rot = flip * (0.8 + R() * 3.4);
+        // keep the whole turned print inside the space (never under the schedule)
+        const t = Math.abs(rot) * Math.PI / 180;
+        const hw = (w * Math.cos(t) + h * Math.sin(t)) / 2 + 4, hh = (w * Math.sin(t) + h * Math.cos(t)) / 2 + 10;
+        cx = Math.max(free.x + hw, Math.min(free.x + free.w - hw, cx));
+        cy = Math.max(free.y + hh, Math.min(free.y + free.h - hh, cy));
+        out[i] = {
+          id: photos[i].id, x: cx - w / 2, y: cy - h / 2, w: w, h: h, ph: pph, pad: PAD * pph,
+          kind: kind[i], rot: Math.round(rot * 100) / 100,
+          fast: R() < 0.64 ? 'pin' : 'tape', pin: PINS[Math.floor(R() * PINS.length)], at: 0.42 + R() * 0.16, tape: (R() - 0.5) * 9
+        };
+        x += widths[k] + gapX;
+      });
+      y += rowH[ri] + gapY;
+    });
+    return out;
+  }
+
+  /** A dark linen board (one tile, drawn once): fine threads both ways and a little grain. */
+  function linen(doc) {
+    const c = doc.createElement('canvas');
+    const N = 320;
+    c.width = N; c.height = N;
+    const g = c.getContext('2d');
+    const R = rng(7);
+    g.fillStyle = '#2a2622'; g.fillRect(0, 0, N, N);
+    for (let y = 0; y < N; y++) {
+      const a = R() * 0.035;
+      g.fillStyle = R() < 0.5 ? 'rgba(255, 236, 210, ' + a.toFixed(3) + ')' : 'rgba(0, 0, 0, ' + (a * 1.8).toFixed(3) + ')';
+      g.fillRect(0, y, N, 1);
+    }
+    for (let x = 0; x < N; x++) {
+      const a = R() * 0.03;
+      g.fillStyle = R() < 0.5 ? 'rgba(255, 236, 210, ' + a.toFixed(3) + ')' : 'rgba(0, 0, 0, ' + (a * 1.8).toFixed(3) + ')';
+      g.fillRect(x, 0, 1, N);
+    }
+    const im = g.getImageData(0, 0, N, N), d = im.data;
+    for (let i = 0; i < d.length; i += 4) { const v = (R() - 0.5) * 18; d[i] += v; d[i + 1] += v; d[i + 2] += v; }
+    g.putImageData(im, 0, 0);
+    return c.toDataURL('image/png');
+  }
+
+  /**
+   * Runs the wall on the desktop page. o: { api, board, viewer, wall, still, free() -> {x,y,w,h}, onColours(canvas) }
+   * Returns { sync(info), relayout(), close(), ready: () => Promise }.
+   */
+  function mount(o) {
+    const doc = o.board.ownerDocument;
+    const api = o.api;
+    let sig = null, photos = [], thumbs = {}, places = [], loading = null, readyResolve = null;
+    const ready = new Promise(function (r) { readyResolve = r; });
+    let texture = '';
+
+    const el = function (tag, cls, kids) {
+      const e = doc.createElement(tag);
+      if (cls) e.className = cls;
+      (kids || []).forEach(function (k) { e.appendChild(k); });
+      return e;
+    };
+
+    function load(info) {
+      const my = info.sig;
+      return api.invoke('wall:list').then(function (list) {
+        const items = (list && list.photos) || [];
+        return Promise.all(items.map(function (p) {
+          if (thumbs[p.id] && thumbs[p.id].v === p.v) return thumbs[p.id];
+          return api.invoke('wall:photo', { id: p.id }).then(function (url) {
+            if (!url) return null;
+            const img = new Image();
+            img.src = url;
+            return img.decode().then(function () { return { id: p.id, v: p.v, url: url, img: img, a: img.naturalWidth / img.naturalHeight }; }).catch(function () { return null; });
+          });
+        }));
+      }).then(function (got) {
+        if (sig !== my) return;
+        thumbs = {};
+        photos = got.filter(Boolean);
+        photos.forEach(function (p) { thumbs[p.id] = p; });
+        relayout();
+        colours();
+      });
+    }
+
+    /** The accent colour, from the first photo on the wall. */
+    function colours() {
+      if (photos.length && o.onColours) o.onColours(photos[0].img);
+    }
+
+    function relayout() {
+      if (!texture) {
+        texture = linen(doc);
+        o.wall.style.setProperty('--linen', 'url("' + texture + '")');
+      }
+      const free = o.free();
+      places = layout(photos.map(function (p) { return { id: p.id, a: p.a }; }), free);
+      // the light falls on the photos
+      o.wall.style.setProperty('--lx', ((free.x + free.w / 2) / Math.max(1, doc.documentElement.clientWidth) * 100).toFixed(1) + '%');
+      o.wall.style.setProperty('--ly', ((free.y + free.h * 0.45) / Math.max(1, doc.documentElement.clientHeight) * 100).toFixed(1) + '%');
+      o.board.textContent = '';
+      places.forEach(function (q, i) {
+        const p = thumbs[q.id];
+        const photo = el('span', 'ph');
+        photo.style.backgroundImage = 'url("' + p.url + '")';
+        photo.style.left = photo.style.right = photo.style.top = q.pad.toFixed(1) + 'px';
+        photo.style.height = q.ph.toFixed(1) + 'px';
+        const kids = [photo];
+        if (q.fast === 'pin') {
+          const pin = el('i', 'pin ' + q.pin);
+          pin.style.left = (q.at * 100).toFixed(1) + '%';
+          pin.style.top = (q.pad * 0.5).toFixed(1) + 'px';
+          kids.push(pin);
+        } else {
+          const tape = el('i', 'tape');
+          tape.style.transform = 'translate(-50%, -50%) rotate(' + q.tape.toFixed(1) + 'deg)';
+          tape.style.left = (q.at * 100).toFixed(1) + '%';
+          kids.push(tape);
+        }
+        const pr = el('div', 'print ' + q.kind, kids);
+        pr.style.left = q.x.toFixed(1) + 'px'; pr.style.top = q.y.toFixed(1) + 'px';
+        pr.style.width = q.w.toFixed(1) + 'px'; pr.style.height = q.h.toFixed(1) + 'px';
+        pr.style.setProperty('--r', q.rot + 'deg');
+        pr.dataset.i = String(i);
+        if (open && open.id === q.id) pr.classList.add('away');
+        o.board.appendChild(pr);
+      });
+      if (photos.length || sig !== null) readyResolve();
+    }
+
+    // ---------- up close ----------
+    const V = o.viewer;
+    let open = null, full = {}, fullOrder = [], idle = 0, wheelAt = 0;
+    const frame = V ? V.querySelector('.vframe') : null, vimg = V ? V.querySelector('.vimg') : null;
+
+    function target(a) {
+      const W = doc.documentElement.clientWidth, H = doc.documentElement.clientHeight;
+      const maxW = W * 0.8, maxH = H * 0.86;
+      let w = maxW, h = w / a;
+      if (h > maxH) { h = maxH; w = h * a; }
+      return { x: (W - w) / 2, y: (H - h) / 2 - H * 0.01, w: w, h: h };
+    }
+    function place(t) {
+      frame.style.left = t.x.toFixed(1) + 'px'; frame.style.top = t.y.toFixed(1) + 'px';
+      frame.style.width = t.w.toFixed(1) + 'px'; frame.style.height = t.h.toFixed(1) + 'px';
+    }
+    /** The transform that puts the big frame exactly over the photo on its print. */
+    function fromPrint(i, t) {
+      const pr = o.board.querySelector('.print[data-i="' + i + '"] .ph');
+      if (!pr) return 'scale(.6)';
+      const b = pr.getBoundingClientRect(), q = places[i];
+      const k = (pr.offsetWidth || b.width) / t.w;
+      const dx = (b.left + b.width / 2) - (t.x + t.w / 2), dy = (b.top + b.height / 2) - (t.y + t.h / 2);
+      return 'translate(' + dx.toFixed(1) + 'px, ' + dy.toFixed(1) + 'px) rotate(' + q.rot + 'deg) scale(' + k.toFixed(4) + ')';
+    }
+    function loadFull(id) {
+      if (full[id]) return Promise.resolve(full[id]);
+      return api.invoke('wall:photo', { id: id, full: true }).then(function (url) {
+        if (!url) return null;
+        full[id] = url;
+        fullOrder.push(id);
+        while (fullOrder.length > 5) delete full[fullOrder.shift()];
+        return url;
+      }).catch(function () { return null; });
+    }
+    function show(i, how) {
+      const q = places[i], p = q && thumbs[q.id];
+      if (!p) return;
+      const prev = open;
+      open = { i: i, id: q.id };
+      const t = target(p.a);
+      o.board.querySelectorAll('.print.away').forEach(function (e) { e.classList.remove('away'); });
+      const pr = o.board.querySelector('.print[data-i="' + i + '"]');
+      if (how === 'open') {
+        V.classList.add('snap');
+        place(t);
+        frame.style.transform = fromPrint(i, t);
+        vimg.src = full[q.id] || p.url;
+        void frame.offsetWidth;
+        V.classList.remove('snap');
+        V.classList.add('open');
+        if (pr) pr.classList.add('away');
+        frame.style.transform = '';
+      } else {
+        if (pr) pr.classList.add('away');
+        V.classList.add('swap');
+        setTimeout(function () {
+          if (!open || open.i !== i) return;
+          vimg.src = full[q.id] || p.url;
+          place(t);
+          V.classList.remove('swap');
+        }, prev ? 140 : 0);
+      }
+      V.querySelector('.vcount').textContent = (i + 1) + ' of ' + places.length;
+      loadFull(q.id).then(function (url) {
+        if (!url || !open || open.id !== q.id) return;
+        const big = new Image();
+        big.src = url;
+        big.decode().then(function () { if (open && open.id === q.id) vimg.src = url; }).catch(function () { });
+      });
+      // neighbours too, so stepping through is quick
+      [i + 1, i - 1].forEach(function (j) { const n = places[(j + places.length) % places.length]; if (n) loadFull(n.id); });
+      poke();
+    }
+    function step(d) { if (open && places.length > 1) show((open.i + d + places.length) % places.length, 'step'); }
+    function close() {
+      if (!open || !V) return;
+      const i = open.i, q = places[i];
+      open = null;
+      clearTimeout(idle);
+      const t = q && thumbs[q.id] ? target(thumbs[q.id].a) : null;
+      V.classList.remove('open');
+      if (t) frame.style.transform = fromPrint(i, t);
+      setTimeout(function () {
+        if (open) return;
+        o.board.querySelectorAll('.print.away').forEach(function (e) { e.classList.remove('away'); });
+        V.classList.add('snap');
+        frame.style.transform = 'scale(.6)';
+      }, 430);
+    }
+    /** Left alone for two minutes, it goes back on the wall. */
+    function poke() { clearTimeout(idle); idle = setTimeout(close, 120000); }
+
+    if (V && !o.still) {
+      o.board.addEventListener('click', function (e) {
+        const pr = e.target.closest('.print');
+        if (pr) show(Number(pr.dataset.i), 'open');
+      });
+      V.addEventListener('click', function (e) {
+        const b = e.target.closest('[data-v]');
+        if (b) { e.stopPropagation(); if (b.dataset.v === 'close') close(); else step(b.dataset.v === 'next' ? 1 : -1); return; }
+        close();
+      });
+      V.addEventListener('wheel', function (e) {
+        if (!open) return;
+        e.preventDefault();
+        const t = Date.now();
+        if (t - wheelAt < 320) return;
+        wheelAt = t;
+        step(e.deltaY > 0 ? 1 : -1);
+      }, { passive: false });
+      V.addEventListener('mousemove', poke);
+      doc.addEventListener('keydown', function (e) {
+        if (!open) return;
+        if (e.key === 'Escape') close();
+        else if (e.key === 'ArrowRight') step(1);
+        else if (e.key === 'ArrowLeft') step(-1);
+      });
+    }
+
+    let resizeT = 0;
+    doc.defaultView.addEventListener('resize', function () { clearTimeout(resizeT); resizeT = setTimeout(function () { if (photos.length) relayout(); }, 150); });
+
+    return {
+      /** info: { on, sig } from the app's state. Loads the photos when they changed. */
+      sync: function (info) {
+        if (!info || !info.on) { if (sig !== null) { sig = null; close(); o.board.textContent = ''; } return; }
+        if (info.sig === sig) return;
+        sig = info.sig;
+        loading = load(info).catch(function () { readyResolve(); });
+      },
+      relayout: function () { if (photos.length) relayout(); },
+      close: close,
+      ready: function () { return ready; }
+    };
+  }
+
+  const api = { layout: layout, hash: hash, mount: mount };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.FocusWall = api;
+})(this);

@@ -10,6 +10,7 @@
   const P = window.FocusPalette;
   const still = /[?&]still=1/.test(location.search);
   const framing = /[?&]framing=1/.test(location.search);   // "Fit your photo": this page, full screen, to drag the photo about
+  const bare = /[?&]bare=1/.test(location.search);         // the wall alone, no schedule (the picture under the live layer)
   const $ = function (id) { return document.getElementById(id); };
   const dial = U.Dial($('dial'), { glint: false, weight: 1.7 });
   let st = null, bible = null, bibleDone = false, shownKey = '', drawnSent = false, timer = 0, paused = false, verseRef = null;
@@ -17,6 +18,29 @@
 
   if (still) document.body.classList.add('still');
   if (framing) document.body.classList.add('framing');
+  if (bare) document.body.classList.add('bare');
+
+  // ---------- the photo wall ----------
+  // Several photos pinned up beside the schedule instead of one wallpaper (photowall.js). The space they get is
+  // everything left of the schedule column (or right of it, with the schedule on the left).
+  const Wall = window.FocusWall.mount({
+    api: api, board: $('board'), viewer: $('viewer'), wall: $('wall'), still: still || bare,
+    free: function () {
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      const c = document.querySelector('.col').getBoundingClientRect();
+      const Wd = window.innerWidth, H = window.innerHeight;
+      const top = 2.2 * rem, bottom = H - 4 * rem;   // clear of the taskbar
+      return document.body.classList.contains('side-left')
+        ? { x: c.right + 3 * rem, y: top, w: Wd - 2.4 * rem - (c.right + 3 * rem), h: bottom - top }
+        : { x: 2.4 * rem, y: top, w: c.left - 3 * rem - 2.4 * rem, h: bottom - top };
+    },
+    onColours: function (canvas) {
+      if (!walled) return;
+      P.apply(P.fromImage(canvas));
+      dial.refresh();
+    }
+  });
+  let walled = false;
 
   // ---------- the wallpaper ----------
   // Whatever picture you set (in Focus, or in Windows' own settings) fills the screen as it is; its colours set the
@@ -45,6 +69,19 @@
   }
   window.addEventListener('resize', layoutWall);
   function applyWall() {
+    const on = !!(st && st.wall && st.wall.on) && !framing;
+    if (on !== walled) {
+      walled = on;
+      document.body.classList.toggle('walled', on);
+      wallAt = -1;
+      if (on) { $('wall').style.backgroundImage = ''; wallSize = null; }
+    }
+    if (walled) {
+      Wall.sync(st.wall);
+      if (!wallReady) Wall.ready().then(function () { wallReady = true; maybeDrawn(); });
+      return;
+    }
+    Wall.sync(null);
     const at = st && st.settings ? st.settings.themePhotoAt || 0 : 0;
     if (at === wallAt) return;
     wallAt = at;
@@ -68,6 +105,7 @@
   api.on('desk:pause', function (p) {
     paused = !!p;
     document.body.classList.toggle('paused', paused);
+    if (paused) Wall.close();
     if (!paused && !still) render();
   });
 
@@ -146,9 +184,10 @@
     const god = cur.preset === 'god';
     const d = new Date(t);
     document.body.classList.toggle('gold', god);
-    document.body.classList.toggle('side-left', st.settings && st.settings.deskSide === 'left');
+    const onLeft = st.settings && st.settings.deskSide === 'left';
+    if (onLeft !== document.body.classList.contains('side-left')) { document.body.classList.toggle('side-left', onLeft); Wall.relayout(); }
     applyWall();
-    if (!framing && wallSize) {
+    if (!framing && wallSize && !walled) {
       const f = savedFrame();
       if (f.z !== frame.z || Math.abs(f.cx - frame.cx) > 1e-4 || Math.abs(f.cy - frame.cy) > 1e-4) { frame = f; layoutWall(); }
     }

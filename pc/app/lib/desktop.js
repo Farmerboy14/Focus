@@ -153,12 +153,28 @@ function makeDesktop(o) {
 
   /** The picture under the live layer: Focus's wallpaper (or the night sky if there's none yet). Only set when it changed. */
   async function setSkyBase() {
+    const w = o.wallInfo ? o.wallInfo() : null;
+    if (w && w.on) return setWallBase(w);
     const dest = path.join(o.userDir, 'desktop-sky.jpg');
     const src = (o.wallFile && o.wallFile()) || o.resFile('img', 'desk_night.jpg');
     const stamp = String(settings().themePhotoAt || 0);
     const cur = await o.watcher.request('wallget', []);
     if (cur && cur.path && path.resolve(cur.path).toLowerCase() === dest.toLowerCase() && fs.existsSync(dest) && settings().baseAt === stamp) return;
     try { fs.copyFileSync(src, dest); } catch (e) { log('desktop: ' + e.message); return; }
+    if (await setWallpaper(dest)) { settings().baseAt = stamp; o.save(); }
+  }
+
+  /**
+   * With the photo wall on, the picture under the live layer is the wall itself (no schedule on it), so the moment
+   * the live layer is re-attaching shows the same photos, not some other picture.
+   */
+  async function setWallBase(w) {
+    const dest = path.join(o.userDir, 'desktop-wall.png');
+    const stamp = 'wall:' + w.sig + ':' + (settings().deskSide || 'right');
+    const cur = await o.watcher.request('wallget', []);
+    if (cur && cur.path && path.resolve(cur.path).toLowerCase() === dest.toLowerCase() && fs.existsSync(dest) && settings().baseAt === stamp) return;
+    let file;
+    try { file = await renderPicture('bare'); fs.copyFileSync(file, dest); } catch (e) { log('desktop: the wall picture: ' + (e && e.message || e)); return; }
     if (await setWallpaper(dest)) { settings().baseAt = stamp; o.save(); }
   }
 
@@ -339,7 +355,7 @@ function makeDesktop(o) {
   }
 
   /** Renders the still picture of the day at the main screen's real size and sets it as the wallpaper. */
-  async function renderPicture() {
+  async function renderPicture(kind) {
     const d = screen.getPrimaryDisplay();
     const p = physical(d.bounds);
     const win = new BrowserWindow({
@@ -353,7 +369,7 @@ function makeDesktop(o) {
         drawnWaits.set(win.webContents.id, resolve);
         setTimeout(function () { resolve(false); }, 12000);
       });
-      await win.loadFile(o.uiFile('desktop.html'), { query: { still: '1' } });
+      await win.loadFile(o.uiFile('desktop.html'), { query: kind === 'bare' ? { still: '1', bare: '1' } : { still: '1' } });
       if (!(await drawn)) log('desktop: the picture page didn\'t say it was drawn, using what it has');
       await new Promise(function (r) { setTimeout(r, 400); });
       let img = await win.webContents.capturePage();

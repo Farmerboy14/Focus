@@ -775,7 +775,12 @@
     }).catch(function () { });
   }
   function renderTheme() {
-    $('wallFit').classList.toggle('hidden', !st.settings.themePhotoAt || st.settings.desktop === false);
+    const wall = st.wall || { on: false, n: 0 };
+    $('wallFit').classList.toggle('hidden', !st.settings.themePhotoAt || st.settings.desktop === false || wall.on);
+    $('tWalls').classList.toggle('on', wall.on);
+    $('tWalls').setAttribute('aria-checked', wall.on ? 'true' : 'false');
+    $('wallsMsg').textContent = wall.on ? wall.n + ' photo' + (wall.n === 1 ? '' : 's') + ' pinned up beside your schedule. Click one on the desktop to see it close.' :
+      wall.n ? 'Pin up your ' + wall.n + ' photo' + (wall.n === 1 ? '' : 's') + ' instead of one wallpaper.' : 'Pin up several photos instead of one wallpaper.';
     $('wallMsg').textContent = st.settings.themePhotoAt ? 'Change it here or in Windows’ own settings; Focus follows.' : 'Pick a picture, or set one in Windows.';
   }
   $('editWeek').addEventListener('click', function () { go('today'); });
@@ -816,6 +821,19 @@
       });
   }
   $('wallFit').addEventListener('click', function () { call('frame:open'); });
+  $('tWalls').addEventListener('click', function () {
+    const w = st.wall || { on: false, n: 0 };
+    if (!w.on && !w.n) { $('wallsAdd').click(); return; }
+    call('settings:set', { deskWall: !w.on }).then(function (s) { apply(s); });
+  });
+  $('wallsAdd').addEventListener('click', function () {
+    call('wall:add').then(function (r) {
+      if (!r || r.canceled) return;
+      if (r.state) apply(r.state);
+      toast(r.added ? 'Pinned up ' + r.added + ' photo' + (r.added === 1 ? '' : 's') + '.' : 'Those couldn\u2019t be opened as pictures.');
+    });
+  });
+  $('wallsOpen').addEventListener('click', function () { call('wall:folder'); });
   $('wallPick').addEventListener('click', function () {
     call('theme:pick').then(function (r) {
       if (!r || r.canceled) return null;

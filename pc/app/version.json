@@ -1,6 +1,6 @@
 {
-  "version": 45,
-  "name": "1.22.1",
+  "version": 46,
+  "name": "1.23",
   "minBootstrap": 1,
-  "notes": "Your wallpaper from the phone is redone in its true colours (no green tint), pictures pasted from the phone keep their colours, the wallpaper button is gone, and updates now wait until you're away from the PC instead of blinking while you work."
+  "notes": "Photo wall: your photos pinned up beside your schedule; click one to see it close"
 }

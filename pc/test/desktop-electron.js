@@ -51,6 +51,11 @@ app.whenReady().then(async function () {
   const actions = [];
   ipcMain.handle('desk:action', function (e, a) { actions.push(a); return true; });
   ipcMain.handle('theme:photo', function () { return wallStore.file ? 'data:image/jpeg;base64,' + fs.readFileSync(wallStore.file).toString('base64') : ''; });
+  // the photo wall: a few pictures that ship with Focus stand in for photos
+  const wallPics = ['desk_dawn.jpg', 'desk_night.jpg', 'earth_clouds.jpg', 'milkyway.jpg'].filter((f) => fs.existsSync(path.join(APP, 'res', 'img', f)));
+  let wallOn = { on: false, n: 0, sig: '' };
+  ipcMain.handle('wall:list', function () { return { photos: wallPics.map((f) => ({ id: f, v: 1 })) }; });
+  ipcMain.handle('wall:photo', function (e, a) { return 'data:image/jpeg;base64,' + fs.readFileSync(path.join(APP, 'res', 'img', a.id)).toString('base64'); });
   let d;
   const broadcast = function () { states.push(d ? d.status().mode : '?'); };
   d = makeDesktop({
@@ -59,6 +64,7 @@ app.whenReady().then(async function () {
     uiFile: function (n) { return path.join(APP, 'ui', n); }, resFile: function () { return path.join(APP, 'res', ...arguments); },
     userDir: userDir, model: model, save: function () { }, schedKey: function () { return 'k' + Math.floor(Date.now() / 1000); }, broadcast: broadcast,
     wallFile: function () { return wallStore.file; },
+    wallInfo: function () { return wallOn; },
     adoptWall: function (src) {
       wallStore.adopted.push(src);
       wallStore.file = path.join(userDir, 'theme-photo.jpg');
@@ -127,6 +133,36 @@ app.whenReady().then(async function () {
     d.foreground({ exe: 'explorer', title: '', min: false, rect: [0, 0, 1280, 1024] });
     await sleep(150);
     ok(!(await w.webContents.executeJavaScript('document.body.classList.contains("paused")')), 'clicking back to the desktop resumes it');
+
+    // The photo wall: prints pinned up left of the schedule; a click through the desktop brings one up close;
+    // Windows' own wallpaper underneath becomes the wall too
+    wallOn = { on: true, n: wallPics.length, sig: 'w1' };
+    w.webContents.send('state', { now: Date.now(), sched: model.sched, cur: S.current(model.sched, Date.now()), settings: model.settings, wall: wallOn });
+    let prints = 0;
+    for (let i = 0; i < 30 && prints < wallPics.length; i++) { await sleep(250); prints = await w.webContents.executeJavaScript('document.querySelectorAll(".print").length'); }
+    ok(prints === wallPics.length, 'the wall shows ' + prints + ' prints');
+    const geo = await w.webContents.executeJavaScript('(function(){var c=document.querySelector(".col").getBoundingClientRect().left;var r=[].map.call(document.querySelectorAll(".print"),function(e){return e.getBoundingClientRect().right});return [c, Math.max.apply(null,r)]})()');
+    ok(geo[1] < geo[0], 'all of them left of the schedule (' + Math.round(geo[1]) + ' < ' + Math.round(geo[0]) + ')');
+    const pc = await w.webContents.executeJavaScript('(function(){var r=document.querySelector(".print").getBoundingClientRect();return [Math.round(r.x+r.width/2),Math.round(r.y+r.height/2)]})()');
+    d.input('m ' + pc[0] + ' ' + pc[1]); await sleep(150);
+    d.input('d ' + pc[0] + ' ' + pc[1]); await sleep(60); d.input('u ' + pc[0] + ' ' + pc[1]);
+    let upClose = false;
+    for (let i = 0; i < 12 && !upClose; i++) { await sleep(150); upClose = await w.webContents.executeJavaScript('document.getElementById("viewer").classList.contains("open")'); }
+    ok(upClose, 'clicking a print through the desktop brings it up close');
+    await sleep(700);   // (Chromium drops the wheel while the photo is still flying up)
+    d.input('w ' + pc[0] + ' ' + pc[1] + ' -120'); await sleep(500);
+    const vc = await w.webContents.executeJavaScript('document.querySelector(".vcount").textContent');
+    ok(vc === '2 of ' + wallPics.length, 'the scroll wheel goes to the next one (' + vc + ')');
+    d.input('d 30 30'); await sleep(60); d.input('u 30 30'); await sleep(700);
+    ok(!(await w.webContents.executeJavaScript('document.getElementById("viewer").classList.contains("open")')), 'a click puts it back on the wall');
+    d.wallChanged();
+    for (let i = 0; i < 60 && path.basename(wall.path) !== 'desktop-wall.png'; i++) await sleep(250);
+    ok(path.basename(wall.path) === 'desktop-wall.png' && fs.statSync(wall.path).size > 10000, 'the wall (without the schedule) goes under the live layer');
+    ok(model.settings.baseAt === 'wall:w1:right', 'and isn\'t redrawn until the photos change (' + model.settings.baseAt + ')');
+    wallOn = { on: false, n: 0, sig: '' };
+    w.webContents.send('state', { now: Date.now(), sched: model.sched, cur: S.current(model.sched, Date.now()), settings: model.settings, wall: wallOn });
+    await sleep(500);
+    ok((await w.webContents.executeJavaScript('document.querySelectorAll(".print").length')) === 0, 'turning the wall off takes the prints down');
     if (img) fs.writeFileSync(path.join(userDir, 'live.png'), (await w.webContents.capturePage()).toPNG());
 
     // Applying again while live doesn't redo anything

@@ -73,6 +73,7 @@ function sanitize(raw) {
     if (raw.settings.deskStyle === 'live' || raw.settings.deskStyle === 'picture') d.settings.deskStyle = raw.settings.deskStyle;
     if (raw.settings.deskSecond === 'day' || raw.settings.deskSecond === 'same') d.settings.deskSecond = raw.settings.deskSecond;
     if (typeof raw.settings.phoneWifi === 'boolean') d.settings.phoneWifi = raw.settings.phoneWifi;
+    if (typeof raw.settings.deskWall === 'boolean') d.settings.deskWall = raw.settings.deskWall;
     if (raw.settings.theme === 'night' || raw.settings.theme === 'fall') d.settings.theme = raw.settings.theme;
     if (Number.isFinite(raw.settings.themePhotoAt)) d.settings.themePhotoAt = raw.settings.themePhotoAt;
     if (typeof raw.settings.baseAt === 'string') d.settings.baseAt = raw.settings.baseAt.slice(0, 40);

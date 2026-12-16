@@ -84,8 +84,8 @@
   /** Samples a decoded image (small and quick) and returns pick()'s colours. */
   function fromImage(img) {
     const c = document.createElement('canvas');
-    const k = 96 / Math.max(img.naturalWidth || 1, img.naturalHeight || 1);
-    c.width = Math.max(1, Math.round((img.naturalWidth || 1) * k)); c.height = Math.max(1, Math.round((img.naturalHeight || 1) * k));
+    const iw = img.naturalWidth || img.width || 1, ih = img.naturalHeight || img.height || 1, k = 96 / Math.max(iw, ih);
+    c.width = Math.max(1, Math.round(iw * k)); c.height = Math.max(1, Math.round(ih * k));
     const g = c.getContext('2d', { willReadFrequently: true });
     g.drawImage(img, 0, 0, c.width, c.height);
     return pick(g.getImageData(0, 0, c.width, c.height).data, c.width);
