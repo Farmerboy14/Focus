@@ -119,7 +119,41 @@ async function shot(page, name) {
     const boxes = await w.evaluate(() => { const c = document.querySelector('.col').getBoundingClientRect(); return { col: c.left, prints: [...document.querySelectorAll('.print')].map((e) => e.getBoundingClientRect()).map((r) => [r.left, r.top, r.right, r.bottom]) }; });
     if (boxes.prints.length !== 10) throw new Error('expected 10 prints, got ' + boxes.prints.length);
     boxes.prints.forEach((r) => { if (r[2] > boxes.col - 8 || r[0] < 0 || r[1] < 0 || r[3] > 1080 - 40) throw new Error('a print is off the wall or under the schedule: ' + r + ' col ' + boxes.col); });
-    const c = boxes.prints[3]; await w.mouse.move((c[0] + c[2]) / 2, (c[1] + c[3]) / 2); await shot(w, '41-wall-hover');
+    // brushing past a pinned print swings it about its pin (the pin stays put); a taped one lifts its bottom edge
+    const kinds = await w.evaluate(() => [...document.querySelectorAll('.print')].map((e) => e.classList.contains('pinned') ? 'pin' : 'tape'));
+    const pi = kinds.indexOf('pin'), ti = kinds.indexOf('tape');
+    const pb = boxes.prints[pi], tb = boxes.prints[ti];
+    const pinAt = () => w.evaluate((i) => { const r = document.querySelectorAll('.print')[i].querySelector('.pin').getBoundingClientRect(); return [r.x, r.y]; }, pi);
+    const turn = () => w.evaluate((i) => getComputedStyle(document.querySelectorAll('.print')[i].querySelector('.paper')).transform, pi);
+    const pin0 = await pinAt();
+    const midY = (pb[1] + pb[3]) / 2 + 60;
+    await w.mouse.move(pb[0] - 40, midY); await w.mouse.move(pb[0] + 30, midY, { steps: 2 });
+    const trace = [];
+    let shotTaken = false, pin1 = pin0;
+    for (let k = 0; k < 14; k++) {
+      await w.waitForTimeout(50);
+      const t = await turn(), mm = /matrix\(([^)]+)\)/.exec(t);
+      const v = mm ? Math.atan2(+mm[1].split(',')[1], +mm[1].split(',')[0]) * 180 / Math.PI : 0;
+      trace.push(v);
+      if (!shotTaken && v < -2.5) {
+        shotTaken = true; pin1 = await pinAt();
+        await w.screenshot({ path: path.join(OUT, '41a-wall-pin-swing.png'), clip: { x: pb[0] - 60, y: pb[1] - 40, width: pb[2] - pb[0] + 120, height: pb[3] - pb[1] + 80 } });
+      }
+    }
+    console.log('swing (degrees, every 50 ms): ' + trace.map((v) => v.toFixed(1)).join(' '));
+    const deg = Math.min(...trace.slice(0, 8));
+    if (!(deg < -2)) throw new Error('brushed to the right, the bottom should swing right (a negative turn) first: ' + deg.toFixed(2));
+    if (!(Math.max(...trace) > 0.3)) throw new Error('it should swing back the other way');
+    if (Math.hypot(pin1[0] - pin0[0], pin1[1] - pin0[1]) > 0.5) throw new Error('the pin moved: ' + pin0 + ' -> ' + pin1);
+    await w.waitForTimeout(3000);
+    if ((await turn()) !== 'none' && !/matrix\(1, 0, 0, 1, 0, 0\)/.test(await turn())) throw new Error('it didn\'t settle: ' + await turn());
+    console.log('pinned print swung ' + deg.toFixed(1) + ' degrees about its pin and settled');
+    await w.mouse.move((tb[0] + tb[2]) / 2, (tb[1] + tb[3]) / 2); await w.waitForTimeout(800);
+    await w.screenshot({ path: path.join(OUT, '41b-wall-tape-lift.png'), clip: { x: tb[0] - 60, y: tb[1] - 40, width: tb[2] - tb[0] + 120, height: tb[3] - tb[1] + 80 } });
+    const lift = await w.evaluate((i) => getComputedStyle(document.querySelectorAll('.print')[i].querySelector('.paper')).transform, ti);
+    if (!/matrix3d/.test(lift)) throw new Error('the taped print didn\'t lift: ' + lift);
+    await shot(w, '41-wall-hover');
+    const c = boxes.prints[3];
     await w.mouse.click((c[0] + c[2]) / 2, (c[1] + c[3]) / 2); await w.waitForTimeout(900); await shot(w, '42-wall-up-close');
     // never a blank moment: mid-step both photos are there, and putting it back the photo is always visible somewhere
     const seen = async () => w.evaluate(() => {

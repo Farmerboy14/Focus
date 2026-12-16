@@ -1,6 +1,6 @@
 {
-  "version": 47,
-  "name": "1.23.1",
+  "version": 48,
+  "name": "1.23.2",
   "minBootstrap": 1,
-  "notes": "Photo wall: smooth paging and putting back (no flashes)"
+  "notes": "Photo wall: pinned photos swing on their pin, taped ones lift at the bottom"
 }

@@ -203,19 +203,25 @@
         photo.style.backgroundImage = 'url("' + p.url + '")';
         photo.style.left = photo.style.right = photo.style.top = q.pad.toFixed(1) + 'px';
         photo.style.height = q.ph.toFixed(1) + 'px';
-        const kids = [photo];
+        const card = el('div', 'paper', [photo]);
+        const kids = [card];
         if (q.fast === 'pin') {
           const pin = el('i', 'pin ' + q.pin);
           pin.style.left = (q.at * 100).toFixed(1) + '%';
           pin.style.top = (q.pad * 0.5).toFixed(1) + 'px';
           kids.push(pin);
+          // it swings about the pin
+          card.style.setProperty('--ox', (q.at * 100).toFixed(1) + '%');
+          card.style.setProperty('--oy', (q.pad * 0.5).toFixed(1) + 'px');
         } else {
           const tape = el('i', 'tape');
           tape.style.transform = 'translate(-50%, -50%) rotate(' + q.tape.toFixed(1) + 'deg)';
           tape.style.left = (q.at * 100).toFixed(1) + '%';
           kids.push(tape);
+          card.style.setProperty('--ox', (q.at * 100).toFixed(1) + '%');
+          card.style.setProperty('--oy', '0px');
         }
-        const pr = el('div', 'print ' + q.kind, kids);
+        const pr = el('div', 'print ' + q.kind + (q.fast === 'pin' ? ' pinned' : ' taped'), kids);
         pr.style.left = q.x.toFixed(1) + 'px'; pr.style.top = q.y.toFixed(1) + 'px';
         pr.style.width = q.w.toFixed(1) + 'px'; pr.style.height = q.h.toFixed(1) + 'px';
         pr.style.setProperty('--r', q.rot + 'deg');
@@ -294,6 +300,7 @@
         // the same moment: nothing disappears, it just lifts off the wall
         o.board.querySelectorAll('.print.away').forEach(function (e) { e.classList.remove('away'); });
         const pr = o.board.querySelector('.print[data-i="' + i + '"]');
+        stopSwing(pr);
         V.classList.add('snap');
         place(t);
         frame.style.transform = fromPrint(i, t);
@@ -369,6 +376,73 @@
         if (e.key === 'Escape') close();
         else if (e.key === 'ArrowRight') step(1);
         else if (e.key === 'ArrowLeft') step(-1);
+      });
+    }
+
+    // ---------- brushing past a pinned print ----------
+    // Each brush gives it a push; it swings on its pin and dies away like a real photo on a board would:
+    // angle(t) = sum of A * e^(-t/TAU) * sin(2 pi t / PERIOD), one term per push, so pushes add up naturally.
+    const PERIOD = 1.05, TAU = 0.62, SPAN = 2.8;
+    let mx = null, my = null, mt = 0, vx = 0, speed = 0;
+    function angleAt(sw, t) {
+      let a = 0;
+      sw.kicks.forEach(function (k) {
+        const s = (t - k.t) / 1000;
+        if (s > 0) a += k.a * Math.exp(-s / TAU) * Math.sin(2 * Math.PI * s / PERIOD);
+      });
+      return a;
+    }
+    function brush(pr, dir, strength) {
+      const card = pr.querySelector('.paper');
+      if (!card || !card.animate) return;
+      const now = performance.now();
+      const sw = pr._swing || (pr._swing = { kicks: [], anim: null });
+      sw.kicks = sw.kicks.filter(function (k) { return now - k.t < SPAN * 1000; }).slice(-3);
+      // first swing peaks at about 0.67 of a: 2 to 7.5 degrees, harder for a quicker brush
+      const peak = Math.max(1.6, Math.min(7.5, (2 + speed * 3) * strength));
+      sw.kicks.push({ t: now, a: dir * peak / 0.67 });
+      const frames = [];
+      const N = Math.round(SPAN * 25);
+      for (let k = 0; k <= N; k++) frames.push({ transform: 'rotate(' + angleAt(sw, now + k * SPAN * 1000 / N).toFixed(3) + 'deg)' });
+      frames[N].transform = 'rotate(0deg)';
+      if (sw.anim) sw.anim.cancel();
+      sw.anim = card.animate(frames, { duration: SPAN * 1000, easing: 'linear' });
+    }
+    function stopSwing(pr) {
+      if (pr && pr._swing) { if (pr._swing.anim) pr._swing.anim.cancel(); pr._swing.kicks = []; }
+    }
+    if (!o.still) {
+      o.board.addEventListener('mousemove', function (e) {
+        const t = performance.now();
+        if (mx !== null && t > mt) {
+          const dt = Math.max(8, t - mt);
+          vx = (e.clientX - mx) / dt;
+          speed = speed * 0.4 + 0.6 * Math.hypot(e.clientX - mx, e.clientY - my) / dt;
+        }
+        mx = e.clientX; my = e.clientY; mt = t;
+      });
+      // which way it's pushed: the way the pointer is going (a push to the right swings the bottom right)
+      // (mouseover comes before the mousemove that caused it, so measure that move here)
+      const push = function (e, pr, entering) {
+        const t = performance.now();
+        if (mx !== null) {
+          const dt = Math.max(8, t - mt);
+          vx = (e.clientX - mx) / dt;
+          speed = Math.hypot(e.clientX - mx, e.clientY - my) / dt;
+        }
+        const r = pr.getBoundingClientRect(), cx = r.left + r.width / 2;
+        const dir = Math.abs(vx) > 0.05 ? Math.sign(vx) : (entering ? (e.clientX < cx ? 1 : -1) : (e.clientX > cx ? 1 : -1));
+        return -dir;   // the bottom swinging right is a turn the other way about the pin
+      };
+      o.board.addEventListener('mouseover', function (e) {
+        const pr = e.target.closest('.print.pinned');
+        if (!pr || (e.relatedTarget && pr.contains(e.relatedTarget))) return;
+        brush(pr, push(e, pr, true), 1);
+      });
+      o.board.addEventListener('mouseout', function (e) {
+        const pr = e.target.closest('.print.pinned');
+        if (!pr || (e.relatedTarget && pr.contains(e.relatedTarget))) return;
+        brush(pr, push(e, pr, false), 0.45);
       });
     }
 

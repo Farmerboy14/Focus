@@ -112,15 +112,22 @@
   body.walled.side-left .shade { background: linear-gradient(to right, rgba(0, 0, 0, .34) 0, rgba(0, 0, 0, .22) 40rem, rgba(0, 0, 0, 0) 54rem); }
   .board { position: absolute; inset: 0; display: none; }
   body.walled .board { display: block; }
-  .print { position: absolute; transform: rotate(var(--r)); border-radius: .12rem; cursor: pointer;
+  /* A print: a box turned on the wall (.print) holding the paper (.paper), with its pin or tape on top, fixed to
+     the wall. Brushing past a pinned one swings it on its pin (photowall.js); a taped one lifts its bottom edge. */
+  .print { position: absolute; transform: rotate(var(--r)); cursor: pointer; perspective: 34rem; }
+  .paper { position: absolute; inset: 0; border-radius: .12rem; transform-origin: var(--ox, 50%) var(--oy, 0);
     background: linear-gradient(160deg, #f7f4ee 0%, #efe9df 60%, #e6dfd2 100%);
     box-shadow: 0 .06rem .1rem rgba(0, 0, 0, .35), 0 .5rem 1rem rgba(0, 0, 0, .32), 0 1.4rem 2.6rem rgba(0, 0, 0, .22);
-    transition: transform .5s var(--spring), box-shadow .5s ease; }
+    transition: transform .6s cubic-bezier(.3, .6, .25, 1), box-shadow .6s ease; }
   .print .ph { position: absolute; background: #222 center / cover no-repeat; }
   /* a little sheen, as if the light catches the paper */
   .print .ph::after { content: ''; position: absolute; inset: 0; background: linear-gradient(125deg, rgba(255, 255, 255, .10) 0, rgba(255, 255, 255, 0) 38%, rgba(0, 0, 0, 0) 70%, rgba(0, 0, 0, .08) 100%); }
-  .print:hover { transform: translateY(-.55rem) rotate(calc(var(--r) * .35)) scale(1.05); z-index: 20;
-    box-shadow: 0 .1rem .2rem rgba(0, 0, 0, .3), 0 1.2rem 2rem rgba(0, 0, 0, .38), 0 2.6rem 4.4rem rgba(0, 0, 0, .3); }
+  /* taped at the top: only the bottom comes away from the board, and settles back flat (no bounce) */
+  .print.taped:hover .paper { transform: rotateX(21deg);
+    box-shadow: 0 .2rem .3rem rgba(0, 0, 0, .26), 0 2.2rem 2.4rem rgba(0, 0, 0, .36), 0 4rem 5rem rgba(0, 0, 0, .26); }
+  .print.taped .paper::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0; transition: opacity .6s ease;
+    background: linear-gradient(to bottom, rgba(255, 255, 255, 0) 30%, rgba(255, 244, 228, .10) 100%); }
+  .print.taped:hover .paper::after { opacity: 1; }
   /* the print whose photo is flying to or from up close: hidden at once, shown at once, so it never blinks */
   .print.away { opacity: 0; }
   .pin { position: absolute; width: 1rem; height: 1rem; margin: -.5rem 0 0 -.5rem; border-radius: 50%; z-index: 2;
