@@ -220,7 +220,6 @@
         pr.style.width = q.w.toFixed(1) + 'px'; pr.style.height = q.h.toFixed(1) + 'px';
         pr.style.setProperty('--r', q.rot + 'deg');
         pr.dataset.i = String(i);
-        if (open && open.id === q.id) pr.classList.add('away');
         o.board.appendChild(pr);
       });
       if (photos.length || sig !== null) readyResolve();
@@ -228,8 +227,23 @@
 
     // ---------- up close ----------
     const V = o.viewer;
-    let open = null, full = {}, fullOrder = [], idle = 0, wheelAt = 0;
-    const frame = V ? V.querySelector('.vframe') : null, vimg = V ? V.querySelector('.vimg') : null;
+    let open = null, full = {}, fullOrder = [], idle = 0, wheelAt = 0, closing = 0;
+    const frame = V ? V.querySelector('.vframe') : null;
+    /** The best picture of it that's ready to show this instant: the full photo if it's loaded, else the wall's copy. */
+    function best(id) { return full[id] || (thumbs[id] && thumbs[id].img); }
+    /** Shows `img` up close: at once (opening), or fading in over what's there (stepping, or the full photo arriving). */
+    function setImage(img, now) {
+      if (!img) return;
+      const old = [].slice.call(frame.querySelectorAll('.vimg'));
+      if (old.length && old[old.length - 1] === img) return;
+      img.className = 'vimg' + (now ? '' : ' incoming');
+      img.alt = '';
+      frame.appendChild(img);
+      if (now) { old.forEach(function (e) { if (e !== img) e.remove(); }); return; }
+      void img.offsetWidth;
+      img.classList.remove('incoming');
+      setTimeout(function () { old.forEach(function (e) { if (e !== img && e.parentNode === frame && frame.lastChild !== e) e.remove(); }); }, 340);
+    }
 
     function target(a) {
       const W = doc.documentElement.clientWidth, H = doc.documentElement.clientHeight;
@@ -251,51 +265,53 @@
       const dx = (b.left + b.width / 2) - (t.x + t.w / 2), dy = (b.top + b.height / 2) - (t.y + t.h / 2);
       return 'translate(' + dx.toFixed(1) + 'px, ' + dy.toFixed(1) + 'px) rotate(' + q.rot + 'deg) scale(' + k.toFixed(4) + ')';
     }
+    /** The full photo, decoded and ready (so it can go up without a blank moment). Keeps the last few. */
+    const pending = {};
     function loadFull(id) {
       if (full[id]) return Promise.resolve(full[id]);
-      return api.invoke('wall:photo', { id: id, full: true }).then(function (url) {
+      if (pending[id]) return pending[id];
+      pending[id] = api.invoke('wall:photo', { id: id, full: true }).then(function (url) {
         if (!url) return null;
-        full[id] = url;
-        fullOrder.push(id);
-        while (fullOrder.length > 5) delete full[fullOrder.shift()];
-        return url;
-      }).catch(function () { return null; });
+        const img = new Image();
+        img.src = url;
+        return img.decode().then(function () {
+          full[id] = img;
+          fullOrder.push(id);
+          while (fullOrder.length > 6) { const k = fullOrder.shift(); if (!open || open.id !== k) delete full[k]; }
+          return img;
+        });
+      }).catch(function () { return null; }).then(function (img) { delete pending[id]; return img; });
+      return pending[id];
     }
     function show(i, how) {
       const q = places[i], p = q && thumbs[q.id];
       if (!p) return;
-      const prev = open;
       open = { i: i, id: q.id };
+      clearTimeout(closing);
       const t = target(p.a);
-      o.board.querySelectorAll('.print.away').forEach(function (e) { e.classList.remove('away'); });
-      const pr = o.board.querySelector('.print[data-i="' + i + '"]');
       if (how === 'open') {
+        // the big frame starts exactly over the print's photo, already showing it, and the print steps aside in
+        // the same moment: nothing disappears, it just lifts off the wall
+        o.board.querySelectorAll('.print.away').forEach(function (e) { e.classList.remove('away'); });
+        const pr = o.board.querySelector('.print[data-i="' + i + '"]');
         V.classList.add('snap');
         place(t);
         frame.style.transform = fromPrint(i, t);
-        vimg.src = full[q.id] || p.url;
+        setImage(best(q.id), true);
+        V.classList.add('lit');
+        if (pr) pr.classList.add('away');
         void frame.offsetWidth;
         V.classList.remove('snap');
         V.classList.add('open');
-        if (pr) pr.classList.add('away');
         frame.style.transform = '';
       } else {
-        if (pr) pr.classList.add('away');
-        V.classList.add('swap');
-        setTimeout(function () {
-          if (!open || open.i !== i) return;
-          vimg.src = full[q.id] || p.url;
-          place(t);
-          V.classList.remove('swap');
-        }, prev ? 140 : 0);
+        // the next one fades in over this one while the frame eases to its shape
+        o.board.querySelectorAll('.print.away').forEach(function (e) { e.classList.remove('away'); });
+        place(t);
+        setImage(best(q.id), false);
       }
       V.querySelector('.vcount').textContent = (i + 1) + ' of ' + places.length;
-      loadFull(q.id).then(function (url) {
-        if (!url || !open || open.id !== q.id) return;
-        const big = new Image();
-        big.src = url;
-        big.decode().then(function () { if (open && open.id === q.id) vimg.src = url; }).catch(function () { });
-      });
+      loadFull(q.id).then(function (img) { if (img && open && open.id === q.id) setImage(img, false); });
       // neighbours too, so stepping through is quick
       [i + 1, i - 1].forEach(function (j) { const n = places[(j + places.length) % places.length]; if (n) loadFull(n.id); });
       poke();
@@ -307,14 +323,24 @@
       open = null;
       clearTimeout(idle);
       const t = q && thumbs[q.id] ? target(thumbs[q.id].a) : null;
+      // it flies back still showing, its spot on the wall empty until it lands; then the print is back at once
+      // and the frame fades off it (hiding the small difference in the borders)
+      o.board.querySelectorAll('.print.away').forEach(function (e) { e.classList.remove('away'); });
+      const pr = o.board.querySelector('.print[data-i="' + i + '"]');
+      if (pr) pr.classList.add('away');
       V.classList.remove('open');
       if (t) frame.style.transform = fromPrint(i, t);
-      setTimeout(function () {
+      clearTimeout(closing);
+      closing = setTimeout(function () {
         if (open) return;
-        o.board.querySelectorAll('.print.away').forEach(function (e) { e.classList.remove('away'); });
-        V.classList.add('snap');
-        frame.style.transform = 'scale(.6)';
-      }, 430);
+        if (pr) pr.classList.remove('away');
+        V.classList.remove('lit');
+        closing = setTimeout(function () {
+          if (open) return;
+          V.classList.add('snap');
+          frame.style.transform = 'scale(.6)';
+        }, 240);
+      }, 500);
     }
     /** Left alone for two minutes, it goes back on the wall. */
     function poke() { clearTimeout(idle); idle = setTimeout(close, 120000); }

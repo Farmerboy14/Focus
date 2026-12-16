@@ -1,6 +1,6 @@
 {
-  "version": 46,
-  "name": "1.23",
+  "version": 47,
+  "name": "1.23.1",
   "minBootstrap": 1,
-  "notes": "Photo wall: your photos pinned up beside your schedule; click one to see it close"
+  "notes": "Photo wall: smooth paging and putting back (no flashes)"
 }

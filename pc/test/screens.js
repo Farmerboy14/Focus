@@ -121,8 +121,27 @@ async function shot(page, name) {
     boxes.prints.forEach((r) => { if (r[2] > boxes.col - 8 || r[0] < 0 || r[1] < 0 || r[3] > 1080 - 40) throw new Error('a print is off the wall or under the schedule: ' + r + ' col ' + boxes.col); });
     const c = boxes.prints[3]; await w.mouse.move((c[0] + c[2]) / 2, (c[1] + c[3]) / 2); await shot(w, '41-wall-hover');
     await w.mouse.click((c[0] + c[2]) / 2, (c[1] + c[3]) / 2); await w.waitForTimeout(900); await shot(w, '42-wall-up-close');
-    await w.click('.vbtn.next'); await w.waitForTimeout(900); await shot(w, '43-wall-next');
-    await w.mouse.click(200, 200); await w.waitForTimeout(800); await shot(w, '44-wall-back');
+    // never a blank moment: mid-step both photos are there, and putting it back the photo is always visible somewhere
+    const seen = async () => w.evaluate(() => {
+      const imgs = [...document.querySelectorAll('.vframe .vimg')].map((e) => +getComputedStyle(e).opacity);
+      const fr = +getComputedStyle(document.querySelector('.vframe')).opacity;
+      const away = [...document.querySelectorAll('.print.away')].length;
+      return { frame: fr, imgs: imgs, top: Math.max(0, ...imgs), away: away };
+    });
+    await w.click('.vbtn.next');
+    for (const ms of [40, 120, 200, 320]) { await w.waitForTimeout(ms === 40 ? 40 : 80); const v = await seen(); if (!(v.frame > 0.99 && v.top > 0)) throw new Error('blank while stepping at ' + ms + 'ms: ' + JSON.stringify(v)); }
+    await w.screenshot({ path: path.join(OUT, '43a-wall-mid-step.png') });
+    await w.waitForTimeout(900); await shot(w, '43-wall-next');
+    await w.mouse.click(200, 200);
+    for (let k = 0; k < 14; k++) {
+      await w.waitForTimeout(50);
+      const v = await seen();
+      // either the flying photo is showing, or the print is back on the wall (or both)
+      if (!(v.frame > 0.5 || v.away === 0)) throw new Error('the photo vanished on the way back at ' + (k * 50) + 'ms: ' + JSON.stringify(v));
+      if (k === 4) await w.screenshot({ path: path.join(OUT, '44a-wall-flying-back.png') });
+    }
+    await w.waitForTimeout(600); await shot(w, '44-wall-back');
+    if ((await seen()).away !== 0) throw new Error('a print stayed hidden after going back');
     w = await open('desktop.html', { width: 1920, height: 1080 }, MON(6, 55)); await shot(w, '45-wall-god');
     w = await open('desktop.html', { width: 1366, height: 768 }, MON(13, 20)); await leftSideW(w); await shot(w, '46-wall-laptop-left');
     w = await open('desktop.html', { width: 2560, height: 1440 }, MON(19, 50)); await shot(w, '47-wall-1440p');
