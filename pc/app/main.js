@@ -25,6 +25,8 @@ const { PcMedia } = require('./lib/media');
 const { makeMusic } = require('./lib/music');
 const { makeYTMusic } = require('./lib/ytmusic');
 const { makeAdbRun } = require('./lib/adbrun');
+const { makeWallPhone } = require('./lib/wallphone');
+let wallPhone = null;
 const { DeskInput } = require('./lib/deskinput');
 const { makeClouds } = require('./lib/clouds');
 const { makeFlights } = require('./lib/flights');
@@ -547,6 +549,7 @@ function wallInfo() {
 }
 function wallChanged() {
   wallCache.at = 0;
+  if (wallPhone) setTimeout(function () { wallPhone.sync(false); }, 3000);
   if (desktop) { desktop.wallChanged(); desktop.tick(); }
   broadcast();
 }
@@ -1107,6 +1110,15 @@ function init() {
     }
   });
   music.start();
+  // the photo wall on the phone too: its photos go over whenever the phone's connected
+  wallPhone = makeWallPhone({
+    run: makeAdbRun(phone.files.adb), serial: phone.files.serial, dir: WALL_DIR, log: log,
+    live: function () { return !!(phoneControl && phoneControl.state() === 'live'); },
+    files: function () { return wallFiles(); },
+    convert: function (f) { return trueColourJpeg(f, 2000); }
+  });
+  setTimeout(function () { wallPhone.sync(false); }, 20000);
+  setInterval(function () { wallPhone.sync(false); }, 20000);
   ['display-added', 'display-removed', 'display-metrics-changed'].forEach(function (ev) {
     screen.on(ev, safe(function () { desktop.displaysChanged(); }));
   });

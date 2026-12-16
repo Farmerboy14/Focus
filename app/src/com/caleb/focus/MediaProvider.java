@@ -19,6 +19,10 @@ import java.io.FileOutputStream;
  *   content write .../pc-art-ID.jpg       the PC's album art
  *   content call  --method pc --arg JSON  what's playing on the PC
  *   content call  --method do --arg CMD   control the phone's YouTube Music (play, pause, toggle, next, prev, seek:ms)
+ * And the photo wall's pictures (Wall):
+ *   content read  .../wall.txt            the photos here, one name per line
+ *   content write .../wall-NAME           a photo for the wall (NN_name~version.jpg)
+ *   content call  --method wall_keep --arg "a|b|c"   the wall now: anything else here goes
  */
 public class MediaProvider extends ContentProvider {
     static final String AUTH = "com.caleb.focus.media";
@@ -50,6 +54,32 @@ public class MediaProvider extends ContentProvider {
         String name = u.getLastPathSegment();
         if (name == null) throw new FileNotFoundException();
         Context c = getContext();
+        if (mode.indexOf('w') >= 0 && name.startsWith("wall-")) {
+            final String file = name.substring(5);
+            if (!file.matches(Wall.NAME)) throw new FileNotFoundException(name);
+            // written beside it first, so the wall never sees half a photo
+            final File part = new File(Wall.dir(c), file + ".part"), done = new File(Wall.dir(c), file);
+            try {
+                return ParcelFileDescriptor.open(part, ParcelFileDescriptor.MODE_WRITE_ONLY | ParcelFileDescriptor.MODE_CREATE
+                        | ParcelFileDescriptor.MODE_TRUNCATE, new android.os.Handler(android.os.Looper.getMainLooper()),
+                        new ParcelFileDescriptor.OnCloseListener() {
+                            @Override public void onClose(java.io.IOException e) {
+                                if (e == null && part.length() > 100 && part.renameTo(done)) Wall.changed();
+                                else //noinspection ResultOfMethodCallIgnored
+                                    part.delete();
+                            }
+                        });
+            } catch (java.io.IOException e) { throw new FileNotFoundException(e.getMessage()); }
+        }
+        if ("wall.txt".equals(name)) {
+            File f = new File(dir(c), "wall.txt");
+            try {
+                FileOutputStream o = new FileOutputStream(f);
+                o.write(Wall.list(c).getBytes("UTF-8"));
+                o.close();
+            } catch (Exception e) { throw new FileNotFoundException(e.getMessage()); }
+            return ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY);
+        }
         if (mode.indexOf('w') >= 0) {
             if (!name.matches("pc-art-[A-Za-z0-9-]{1,40}\\.jpg")) throw new FileNotFoundException(name);
             // keep only the newest few
@@ -85,6 +115,7 @@ public class MediaProvider extends ContentProvider {
         Music m = Music.get(getContext());
         if ("pc".equals(method)) m.fromPC(arg == null ? "{}" : arg);
         else if ("do".equals(method) && arg != null) m.control("phone", arg);
+        else if ("wall_keep".equals(method)) Wall.keep(getContext(), arg);
         Bundle b = new Bundle();
         b.putBoolean("ok", true);
         return b;

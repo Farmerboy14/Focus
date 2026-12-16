@@ -1,6 +1,6 @@
 {
-  "code": 26,
-  "name": "1.10.1",
-  "notes": "The home screen no longer replays its entrance (the blink) when something passes over it for a moment.",
+  "code": 27,
+  "name": "1.11",
+  "notes": "Photo wall: swipe left on the home screen. Pinned photos swing as you tilt the phone; taped ones lift.",
   "apk": "https://raw.githubusercontent.com/Farmerboy14/focus/main/release/Focus.apk"
 }
