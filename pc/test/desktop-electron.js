@@ -166,10 +166,12 @@ app.whenReady().then(async function () {
     if (img) fs.writeFileSync(path.join(userDir, 'live.png'), (await w.webContents.capturePage()).toPNG());
 
     // Applying again while live doesn't redo anything
-    const before = calls.length;
+    // (the routine checks every 15 s, of the wallpaper and the window, may land in here: they change nothing)
+    const changes = () => calls.filter((c) => c[0] !== 'wallget' && c[0] !== 'deskok').length;
+    const before = changes();
     d.apply();
     await sleep(300);
-    ok(calls.length === before, 'applying again while live changes nothing');
+    ok(changes() === before, 'applying again while live changes nothing');
 
     // Explorer restart: the window disappears; it comes back
     w.destroy();
