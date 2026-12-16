@@ -48,7 +48,10 @@ import java.util.concurrent.Executors;
  */
 final class WallView extends View implements SensorEventListener {
     private static final float BEND_MAX = (float) Math.toRadians(16), FLAT = 0.33f, CURVE = 2.35f;
-    private static final float W0 = (float) (2 * Math.PI / 1.05), DAMP = 2 / 0.62f;   // a swing like the PC's
+    // A swing like the PC's, but held by a snug pin: it dies away quickly (about one swing back), only turns part of
+    // the way to hang down, and once nearly still it sticks until something pushes it properly.
+    private static final float W0 = (float) (2 * Math.PI / 1.05), DAMP = 2 / 0.26f;
+    private static final float HANG = 0.45f, HANG_MAX = 0.3f, DRAG = 0.35f, STICK_ANGLE = 0.06f, STICK_SPEED = 0.05f;
 
     private static final class Print {
         WallLayout.Place q;
@@ -518,8 +521,8 @@ final class WallView extends View implements SensorEventListener {
 
     private float hangTarget() {
         // gravity on the screen: where "down" is. A pinned print turns most of the way round to hang down.
-        float target = (float) Math.atan2(gx, gy) * 0.9f;
-        return Math.max(-0.6f, Math.min(0.6f, target));
+        float target = (float) Math.atan2(gx, gy) * HANG;
+        return Math.max(-HANG_MAX, Math.min(HANG_MAX, target));
     }
     private float liftTarget(Print p) {
         // face-down, the paper falls away from the board; face-up or upright it lies on it
@@ -530,7 +533,7 @@ final class WallView extends View implements SensorEventListener {
         float target = hangTarget();
         for (Print p : prints) {
             if (p.q == null) continue;
-            if (p.q.pinned) { if (Math.abs(p.omega) > 0.003f || Math.abs(p.theta - target) > 0.003f) return true; }
+            if (p.q.pinned) { if (Math.abs(p.omega) > 0.003f || Math.abs(p.theta - target) > STICK_ANGLE) return true; }
             else if (Math.abs(p.liftV) > 0.003f || Math.abs(p.lift - Math.min(1.25f, liftTarget(p))) > 0.003f) return true;
         }
         return false;
@@ -565,17 +568,19 @@ final class WallView extends View implements SensorEventListener {
         for (Print p : prints) {
             if (p.q == null) continue;
             if (p.q.pinned) {
-                p.theta += turn;
+                p.theta += turn * DRAG;   // the pin drags it round with the board, mostly
+                // stuck: nearly still and close enough to where it hangs, it stays put
+                if (Math.abs(p.omega) < STICK_SPEED && Math.abs(p.theta - target) < STICK_ANGLE && Math.abs(ax) < 1.2f) { p.omega = 0; continue; }
                 // swings like a pendulum toward hanging down; a jolt sideways swings the bottom the other way
-                float acc = -W0 * W0 * strength * (float) Math.sin(p.theta - target) - DAMP * p.omega + ax * 5f * (float) Math.cos(p.theta);
+                float acc = -W0 * W0 * strength * (float) Math.sin(p.theta - target) - DAMP * p.omega + ax * 2.2f * (float) Math.cos(p.theta);
                 p.omega += acc * dt;
-                p.omega = Math.max(-8, Math.min(8, p.omega));
+                p.omega = Math.max(-5, Math.min(5, p.omega));
                 p.theta += p.omega * dt;
-                if (Math.abs(p.theta) > 0.75f) { p.theta = Math.signum(p.theta) * 0.75f; p.omega *= -0.3f; }
+                if (Math.abs(p.theta) > 0.5f) { p.theta = Math.signum(p.theta) * 0.5f; p.omega = 0; }
             } else {
                 // no wobble: it eases to where it should be (critically damped); a jerk away from you lifts it a moment
                 float want = Math.min(1.25f, liftTarget(p)), k = 70;
-                float acc = k * (want - p.lift) - 2 * (float) Math.sqrt(k) * p.liftV + Math.max(0, -az) * 1.6f + shake * 0.25f;
+                float acc = k * (want - p.lift) - 2 * (float) Math.sqrt(k) * p.liftV + Math.max(0, -az) * 1.1f + shake * 0.12f;
                 p.liftV += acc * dt;
                 p.lift += p.liftV * dt;
                 if (p.lift < 0) { p.lift = 0; p.liftV = 0; }
@@ -619,7 +624,7 @@ final class WallView extends View implements SensorEventListener {
             // brushing a finger across a pinned print pushes it: to the right, its bottom swings right
             if (i >= 0 && prints.get(i).q.pinned) {
                 Print p = prints.get(i);
-                p.omega = Math.max(-6, Math.min(6, p.omega - (x - lastX) / p.q.h * 9f));
+                p.omega = Math.max(-4, Math.min(4, p.omega - (x - lastX) / p.q.h * 6f));
                 tick();
             }
         } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {

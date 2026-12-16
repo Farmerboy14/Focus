@@ -1,6 +1,6 @@
 {
-  "code": 28,
-  "name": "1.11.1",
-  "notes": "Your photo wall is now the home screen's background",
+  "code": 29,
+  "name": "1.11.2",
+  "notes": "Photo wall: the pinned photos are snugger on their pins",
   "apk": "https://raw.githubusercontent.com/Farmerboy14/focus/main/release/Focus.apk"
 }
