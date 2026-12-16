@@ -150,17 +150,18 @@ async function shot(page, name) {
     console.log('pinned print swung ' + deg.toFixed(1) + ' degrees about its pin and settled');
     await w.mouse.move((tb[0] + tb[2]) / 2, (tb[1] + tb[3]) / 2); await w.waitForTimeout(800);
     await w.screenshot({ path: path.join(OUT, '41b-wall-tape-lift.png'), clip: { x: tb[0] - 60, y: tb[1] - 40, width: tb[2] - tb[0] + 120, height: tb[3] - tb[1] + 80 } });
-    const lift = await w.evaluate((i) => getComputedStyle(document.querySelectorAll('.print')[i].querySelector('.paper')).transform, ti);
-    if (!/matrix3d/.test(lift)) throw new Error('the taped print didn\'t lift: ' + lift);
+    // it bends: the strips by the tape stay flat, the ones toward the bottom turn more and more
+    const lift = await w.evaluate((i) => [...document.querySelectorAll('.print')[i].querySelectorAll('.band')].map((b) => { const t = getComputedStyle(b).transform; return t === 'none' ? 'flat' : t.slice(0, 8); }), ti);
+    if (!(lift[0] === 'flat' || /^matrix\(/.test(lift[0])) || !/matrix3d/.test(lift[lift.length - 1])) throw new Error('the taped print didn\'t bend at the bottom: ' + lift.join(' '));
     await shot(w, '41-wall-hover');
     const c = boxes.prints[3];
     await w.mouse.click((c[0] + c[2]) / 2, (c[1] + c[3]) / 2); await w.waitForTimeout(900); await shot(w, '42-wall-up-close');
     // never a blank moment: mid-step both photos are there, and putting it back the photo is always visible somewhere
     const seen = async () => w.evaluate(() => {
-      const imgs = [...document.querySelectorAll('.vframe .vimg')].map((e) => +getComputedStyle(e).opacity);
+      const imgs = [...document.querySelectorAll('.vframe .vimg')].map((e) => +getComputedStyle(e).opacity); window.__cls = [...document.querySelectorAll('.vframe .vimg')].map((e) => e.className + ':' + e.complete + ':' + e.naturalWidth);
       const fr = +getComputedStyle(document.querySelector('.vframe')).opacity;
       const away = [...document.querySelectorAll('.print.away')].length;
-      return { frame: fr, imgs: imgs, top: Math.max(0, ...imgs), away: away };
+      return { frame: fr, imgs: imgs, top: Math.max(0, ...imgs), away: away, cls: window.__cls };
     });
     await w.click('.vbtn.next');
     for (const ms of [40, 120, 200, 320]) { await w.waitForTimeout(ms === 40 ? 40 : 80); const v = await seen(); if (!(v.frame > 0.99 && v.top > 0)) throw new Error('blank while stepping at ' + ms + 'ms: ' + JSON.stringify(v)); }

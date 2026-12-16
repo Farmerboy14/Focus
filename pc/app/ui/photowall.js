@@ -186,6 +186,43 @@
       if (photos.length && o.onColours) o.onColours(photos[0].img);
     }
 
+    // A taped print as strips hinged one under the next (each turns a little more than the one above it when the
+    // print is pointed at, so the bottom curls off the board instead of the whole print tipping out stiffly).
+    // degrees per hinge, top to bottom: none for the top third, then more and more, about 16 at the bottom edge
+    const BEND = (function () {
+      const N = 18, w = [];
+      for (let k = 0; k < N; k++) w.push(Math.pow(Math.max(0, k - 5), 1.35));
+      const sum = w.reduce(function (a, b) { return a + b; }, 0);
+      return w.map(function (x) { return Math.round(x / sum * 16 * 1000) / 1000; });
+    })();
+    let kidsBands = null;
+    function strips(q, url) {
+      const N = BEND.length, bh = q.h / N, pw = q.w - 2 * q.pad;
+      const sheen = 'linear-gradient(125deg, rgba(255, 255, 255, .10) 0, rgba(255, 255, 255, 0) 38%, rgba(0, 0, 0, 0) 70%, rgba(0, 0, 0, .08) 100%)';
+      let root = null, parent = null;
+      for (let k = 0; k < N; k++) {
+        const band = el('div', 'band');
+        band.style.top = k ? '100%' : '0';
+        band.style.height = bh.toFixed(2) + 'px';
+        band.style.setProperty('--a', BEND[k] + 'deg');
+        const face = el('div', 'face');
+        face.style.height = (bh + (k < N - 1 ? 1 : 0)).toFixed(2) + 'px';   // a hair of overlap: no seams
+        face.style.backgroundSize = q.w.toFixed(1) + 'px ' + q.h.toFixed(1) + 'px';
+        face.style.backgroundPosition = '0 ' + (-k * bh).toFixed(2) + 'px';
+        const sl = el('span', 'slice');
+        sl.style.left = q.pad.toFixed(1) + 'px';
+        sl.style.width = pw.toFixed(1) + 'px';
+        sl.style.top = (q.pad - k * bh).toFixed(2) + 'px';
+        sl.style.height = q.ph.toFixed(1) + 'px';
+        sl.style.backgroundImage = sheen + ', url("' + url + '")';
+        face.appendChild(sl);
+        band.appendChild(face);
+        if (parent) parent.appendChild(band); else root = band;
+        parent = band;
+      }
+      return root;
+    }
+
     function relayout() {
       if (!texture) {
         texture = linen(doc);
@@ -204,7 +241,9 @@
         photo.style.left = photo.style.right = photo.style.top = q.pad.toFixed(1) + 'px';
         photo.style.height = q.ph.toFixed(1) + 'px';
         const card = el('div', 'paper', [photo]);
+        if (q.fast !== 'pin') kidsBands = strips(q, p.url);
         const kids = [card];
+        if (kidsBands) { kids.push(kidsBands); kidsBands = null; }
         if (q.fast === 'pin') {
           const pin = el('i', 'pin ' + q.pin);
           pin.style.left = (q.at * 100).toFixed(1) + '%';
@@ -248,7 +287,15 @@
       if (now) { old.forEach(function (e) { if (e !== img) e.remove(); }); return; }
       void img.offsetWidth;
       img.classList.remove('incoming');
-      setTimeout(function () { old.forEach(function (e) { if (e !== img && e.parentNode === frame && frame.lastChild !== e) e.remove(); }); }, 340);
+      // the one underneath goes only once this one is all the way in (even if the PC is busy and it's slow)
+      let done = false;
+      const clear = function () {
+        if (done) return;
+        done = true;
+        old.forEach(function (e) { if (e !== img && e.parentNode === frame && frame.lastChild !== e) e.remove(); });
+      };
+      img.addEventListener('transitionend', function te(e) { if (e.propertyName === 'opacity') { img.removeEventListener('transitionend', te); clear(); } });
+      setTimeout(function () { if (+getComputedStyle(img).opacity >= 0.99) clear(); }, 1200);
     }
 
     function target(a) {

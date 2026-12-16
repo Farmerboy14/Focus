@@ -1,6 +1,6 @@
 {
-  "version": 48,
-  "name": "1.23.2",
+  "version": 49,
+  "name": "1.23.3",
   "minBootstrap": 1,
-  "notes": "Photo wall: pinned photos swing on their pin, taped ones lift at the bottom"
+  "notes": "Photo wall: taped photos bend gently off the board"
 }
