@@ -1,6 +1,6 @@
 {
-  "code": 27,
-  "name": "1.11",
-  "notes": "Photo wall: swipe left on the home screen. Pinned photos swing as you tilt the phone; taped ones lift.",
+  "code": 28,
+  "name": "1.11.1",
+  "notes": "Your photo wall is now the home screen's background",
   "apk": "https://raw.githubusercontent.com/Farmerboy14/focus/main/release/Focus.apk"
 }

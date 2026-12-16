@@ -38,12 +38,13 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * The photo wall on the phone: the PC's wall photos pinned and taped to a dark linen board, and moving with the
- * phone. A pinned print hangs from its pin: tilt the phone and it swings round to hang straight down again; turn or
+ * The photo wall on the phone: the PC's wall photos pinned and taped to a dark linen board behind the home screen,
+ * moving with the phone. A pinned print hangs from its pin: tilt the phone and it swings round to hang straight down again; turn or
  * jolt the phone and it swings, and settles. A taped one is held at the top: turn the phone face-down, or jerk it
  * away, and its bottom edge bends off the board, then lies flat again (no wobble). Brushing a finger across a
- * pinned print swings it too; touching a taped one lifts it. Tap a print to see it up close; swipe there for the
- * next one; tap to put it back.
+ * pinned print swings it too; touching a taped one lifts it. Tap a print (where nothing on the home screen is over
+ * it) to see it up close, drawn above everything by overlay(); swipe there for the next one; tap to put it back.
+ * With no photos it draws nothing, and the phone's own wallpaper shows.
  */
 final class WallView extends View implements SensorEventListener {
     private static final float BEND_MAX = (float) Math.toRadians(16), FLAT = 0.33f, CURVE = 2.35f;
@@ -91,6 +92,8 @@ final class WallView extends View implements SensorEventListener {
         @Override protected boolean removeEldestEntry(Map.Entry<String, Bitmap> e) { return size() > 3; }
     };
     private final GestureDetector gestures;
+    private View overlay;
+    private Runnable onPhotos;
     private int under = -1;
     private float lastX, lastY;
 
@@ -163,6 +166,7 @@ final class WallView extends View implements SensorEventListener {
                         prints.clear();
                         prints.addAll(got);
                         relayout();
+                        if (onPhotos != null) onPhotos.run();
                     }
                 });
             }
@@ -349,22 +353,43 @@ final class WallView extends View implements SensorEventListener {
 
     // ---------- drawing ----------
 
+    /** Whether there are photos (the home screen shades the wall less than a wallpaper). */
+    boolean hasPhotos() { return !prints.isEmpty(); }
+    void onPhotos(Runnable r) { onPhotos = r; }
+
+    /**
+     * The view the up-close photo is drawn in: put it above everything else on the screen. It only takes touches
+     * while a photo is up close.
+     */
+    View overlay() {
+        if (overlay == null) overlay = new View(ctx) {
+            @Override protected void onDraw(Canvas c) { if (open > 0 && openIdx >= 0) drawOpen(c); }
+            @Override public boolean onTouchEvent(MotionEvent e) {
+                if (openIdx < 0) return false;
+                gestures.onTouchEvent(e);
+                return true;
+            }
+        };
+        return overlay;
+    }
+
+    @Override public void invalidate() {
+        super.invalidate();
+        if (overlay != null) overlay.invalidate();
+    }
+
     @Override protected void onDraw(Canvas c) {
+        if (prints.isEmpty()) return;
         c.drawPaint(linen);
         c.drawPaint(light);
         c.drawPaint(vignette);
-        if (prints.isEmpty()) {
-            text.setColor(0x99FFFFFF);
-            c.drawText("PHOTOS ON YOUR PC'S WALL", getWidth() / 2f, getHeight() / 2f - Ui.dp(ctx, 8), text);
-            c.drawText("SHOW UP HERE", getWidth() / 2f, getHeight() / 2f + Ui.dp(ctx, 12), text);
-            return;
-        }
+        if (prints.isEmpty()) return;   // no photos: the phone's own wallpaper shows through
         float lean = Math.max(-1, Math.min(1, gx / 9.81f));
         for (int i = 0; i < prints.size(); i++) {
             if (open > 0 && (i == openIdx || (swap < 1 && i == fromIdx))) continue;
             drawPrint(c, prints.get(i), lean);
         }
-        if (open > 0 && openIdx >= 0) drawOpen(c);
+        if (overlay == null && open > 0 && openIdx >= 0) drawOpen(c);
     }
 
     private void drawPrint(Canvas c, Print p, float lean) {

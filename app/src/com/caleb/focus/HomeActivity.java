@@ -34,6 +34,10 @@ public class HomeActivity extends Activity {
     private int builtAccent;
     private TextView action;
     private MusicCard music;
+    private WallView wall;
+    private final Runnable wallChanged = new Runnable() {
+        @Override public void run() { if (wall != null) wall.reload(); }
+    };
     private boolean wasAway = true;
     private String shownKey = "";
     private long undoUntil;
@@ -49,8 +53,14 @@ public class HomeActivity extends Activity {
         builtAccent = Ui.ICE;
         Theme.migrate(this);
         FrameLayout root = new FrameLayout(this);
+        // the photo wall, behind everything (the PC's wall photos; with none, the phone's wallpaper shows)
+        wall = new WallView(this);
+        root.addView(wall, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
         sky = new SkyView(this, false);
         root.addView(sky, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
+        wall.onPhotos(new Runnable() {
+            @Override public void run() { sky.setPhotos(wall.hasPhotos()); }
+        });
 
         LinearLayout col = Ui.column(this);
         root.addView(col, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
@@ -183,11 +193,13 @@ public class HomeActivity extends Activity {
         col.addView(line, Ui.lp(Ui.MATCH, Math.max(1, Ui.dp(this, 1)), Ui.dp(this, 12)));
         col.addView(nav, Ui.lp(Ui.MATCH, Ui.WRAP));
 
+        // a photo up close goes over everything
+        root.addView(wall.overlay(), new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
         setContentView(root);
 
         if (Build.VERSION.SDK_INT >= 33) {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT,
-                    new OnBackInvokedCallback() { @Override public void onBackInvoked() { } });
+                    new OnBackInvokedCallback() { @Override public void onBackInvoked() { if (wall != null && wall.isOpen()) wall.close(); } });
         }
     }
 
@@ -212,36 +224,8 @@ public class HomeActivity extends Activity {
     }
 
     @Override
-    public void onBackPressed() { /* this is home: nowhere to go back to */ }
+    public void onBackPressed() { if (wall != null && wall.isOpen()) wall.close(); /* else: this is home, nowhere to go back to */ }
 
-    // ---------- swipe left for the photo wall ----------
-    private float downX, downY;
-    private boolean swiping;
-
-    @Override
-    public boolean dispatchTouchEvent(android.view.MotionEvent e) {
-        int act = e.getActionMasked();
-        if (act == android.view.MotionEvent.ACTION_DOWN) { downX = e.getX(); downY = e.getY(); swiping = false; }
-        else if (act == android.view.MotionEvent.ACTION_MOVE && !swiping) {
-            float dx = downX - e.getX(), dy = Math.abs(e.getY() - downY);
-            int edge = Ui.dp(this, 28);
-            // a clear sideways swipe to the left, not from the screen's edges (those are the system's back gesture)
-            if (dx > Ui.dp(this, 56) && dy < dx * 0.5f && downX > edge && downX < getResources().getDisplayMetrics().widthPixels - edge) {
-                swiping = true;
-                android.view.MotionEvent cancel = android.view.MotionEvent.obtain(e);
-                cancel.setAction(android.view.MotionEvent.ACTION_CANCEL);
-                super.dispatchTouchEvent(cancel);
-                cancel.recycle();
-                startActivity(new Intent(this, WallActivity.class));
-                return true;
-            }
-        }
-        if (swiping) {
-            if (act == android.view.MotionEvent.ACTION_UP || act == android.view.MotionEvent.ACTION_CANCEL) swiping = false;
-            return true;
-        }
-        return super.dispatchTouchEvent(e);
-    }
 
     @Override
     protected void onResume() {
@@ -258,6 +242,15 @@ public class HomeActivity extends Activity {
         h.removeCallbacks(refresh);
         h.postDelayed(refresh, 30_000);
         if (music != null) music.start();
+        Wall.listen(wallChanged);
+        wall.reload();
+        wall.start();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (wall != null) wall.dispose();
+        super.onDestroy();
     }
 
     @Override
@@ -268,6 +261,9 @@ public class HomeActivity extends Activity {
 
     @Override
     protected void onPause() {
+        Wall.unlisten(wallChanged);
+        wall.stop();
+        wall.close();
         h.removeCallbacks(refresh);
         if (music != null) music.stop();
         super.onPause();
