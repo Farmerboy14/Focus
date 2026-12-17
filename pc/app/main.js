@@ -26,6 +26,8 @@ const { makeMusic } = require('./lib/music');
 const { makeYTMusic } = require('./lib/ytmusic');
 const { makeAdbRun } = require('./lib/adbrun');
 const { makeWallPhone } = require('./lib/wallphone');
+const voiceStudio = require('./lib/voicestudio');
+let voiceTold = 0;
 let wallPhone = null;
 const { DeskInput } = require('./lib/deskinput');
 const { makeClouds } = require('./lib/clouds');
@@ -800,6 +802,8 @@ function setupIpc() {
     if (typeof a.phoneWifi === 'boolean') model.settings.phoneWifi = a.phoneWifi;
     let wallMoved = 'deskSide' in a;
     if (typeof a.deskWall === 'boolean') { model.settings.deskWall = a.deskWall; wallMoved = true; }
+    if (typeof a.bibleVoice === 'string') model.settings.bibleVoice = a.bibleVoice.slice(0, 200);
+    if (typeof a.bibleRate === 'number' && a.bibleRate >= 0.6 && a.bibleRate <= 2) model.settings.bibleRate = Math.round(a.bibleRate * 100) / 100;
     store.save();
     if (desk && desktop) desktop.apply();
     if (wallMoved && desktop) desktop.wallChanged();
@@ -816,6 +820,20 @@ function setupIpc() {
   });
   handle('clip:send', function () { sendClipboard(); return true; });
   handle('bible:text', function () { return fs.readFileSync(res('kjv.txt'), 'utf8'); });
+  // reading it aloud with VoiceStudio (lib/voicestudio.js)
+  handle('voice:voices', async function () {
+    try { return { ok: true, voices: await voiceStudio.voices() }; }
+    catch (e) { return { ok: false, off: e.code === 'off', error: e.message }; }
+  });
+  handle('voice:speak', async function (a) {
+    const text = a && typeof a.text === 'string' ? a.text : '';
+    if (!text.trim()) return { ok: false, error: 'nothing to read' };
+    try { return { ok: true, audio: await voiceStudio.speak(text, model.settings.bibleVoice || '') }; }
+    catch (e) {
+      if (!voiceTold || Date.now() - voiceTold > 60000) { log('voice: ' + e.message); voiceTold = Date.now(); }
+      return { ok: false, off: e.code === 'off', error: e.message };
+    }
+  });
   handle('bible:phone', async function (a) {
     if (!link.key) return { error: 'Pair with your phone first (Settings).' };
     const ok = await link.send('bible', { book: Math.max(0, Math.min(65, a.book | 0)), chapter: Math.max(1, a.chapter | 0) });

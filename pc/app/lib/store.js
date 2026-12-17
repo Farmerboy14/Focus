@@ -74,6 +74,8 @@ function sanitize(raw) {
     if (raw.settings.deskSecond === 'day' || raw.settings.deskSecond === 'same') d.settings.deskSecond = raw.settings.deskSecond;
     if (typeof raw.settings.phoneWifi === 'boolean') d.settings.phoneWifi = raw.settings.phoneWifi;
     if (typeof raw.settings.deskWall === 'boolean') d.settings.deskWall = raw.settings.deskWall;
+    if (typeof raw.settings.bibleVoice === 'string') d.settings.bibleVoice = raw.settings.bibleVoice.slice(0, 200);
+    if (typeof raw.settings.bibleRate === 'number' && raw.settings.bibleRate >= 0.6 && raw.settings.bibleRate <= 2) d.settings.bibleRate = raw.settings.bibleRate;
     if (raw.settings.theme === 'night' || raw.settings.theme === 'fall') d.settings.theme = raw.settings.theme;
     if (Number.isFinite(raw.settings.themePhotoAt)) d.settings.themePhotoAt = raw.settings.themePhotoAt;
     if (typeof raw.settings.baseAt === 'string') d.settings.baseAt = raw.settings.baseAt.slice(0, 40);

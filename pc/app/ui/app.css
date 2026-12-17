@@ -239,6 +239,14 @@ input[type=time]::-webkit-calendar-picker-indicator { filter: invert(.75); curso
 .reading { position: relative; flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 8px 24px 40px 4px; font-family: var(--serif); font-size: 20px; line-height: 1.62; color: #E9E6DD; user-select: text; outline: none; }
 .reading p { margin: 0 0 10px; max-width: 720px; }
 .reading sup { font-family: var(--mono); font-size: 10px; color: var(--gold-deep); margin-right: 5px; vertical-align: 5px; }
+.reading p.now { background: rgba(242, 211, 138, .12); border-radius: 6px; box-shadow: -8px 0 0 rgba(242, 211, 138, .12), 8px 0 0 rgba(242, 211, 138, .12); }
+.reading p.now sup { color: var(--gold); }
+.btn.listen { display: inline-flex; align-items: center; gap: 7px; }
+.btn.listen .i-pause { display: none; }
+.btn.listen.playing .i-play { display: none; }
+.btn.listen.playing .i-pause { display: inline; }
+.vselect { flex: 1 1 auto; min-width: 0; }
+.bhead h2 { white-space: nowrap; }
 .reading p.hl { background: rgba(242, 211, 138, .08); border-radius: 6px; box-shadow: -8px 0 0 rgba(242, 211, 138, .08), 8px 0 0 rgba(242, 211, 138, .08); }
 .reading mark { padding: 0 3px; color: #F7E2AE; background: rgba(242, 211, 138, .12); border-bottom: 1px solid rgba(242, 211, 138, .6); border-radius: 3px; }
 .results .rcount { font-family: var(--sans); font-size: 13px; color: var(--muted); margin-bottom: 12px; }
@@ -276,6 +284,8 @@ input[type=time]::-webkit-calendar-picker-indicator { filter: invert(.75); curso
 .jlist li:hover .del { opacity: 1; }
 
 /* Settings */
+/* Settings is taller than a small window: it scrolls */
+.view.v-settings { overflow-y: auto; overflow-x: clip; }
 .sgrid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr); gap: 14px; align-items: start; }
 .scol { display: flex; flex-direction: column; gap: 14px; }
 .scard { padding: 18px; display: flex; flex-direction: column; gap: 12px; }

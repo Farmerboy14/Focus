@@ -75,6 +75,7 @@
     });
     render(changed);
     if (v === 'presets') api.invoke('procs:refresh').catch(function () { });
+    if (v === 'settings') loadVoices();
     if (v === 'bible') ensureBible().then(function () { renderBible(); if (opts.book != null) openChapter(opts.book, opts.chapter || 1); });
   }
 
@@ -579,8 +580,106 @@
     if (!$('bibleSearch').value.trim()) openChapter(bookSel, chapSel, null, true);
   }
 
+  // ---------- reading aloud (VoiceStudio) ----------
+  // VoiceStudio on this PC reads one verse at a time: the verse being read is lit and kept in view, the next ones
+  // are made while it plays, and it carries on into the next chapter. Click a verse to jump there; pick another
+  // chapter yourself (or Stop) and it stops.
+  const reader = { on: false, paused: false, b: 0, c: 1, v: 1, gen: 0, moving: false, audio: new Audio(), cache: new Map() };
+  function spokenVerse(b, c, v) {
+    const name = String(bible.books[b]).replace(/^1 /, 'First ').replace(/^2 /, 'Second ').replace(/^3 /, 'Third ');
+    const head = v === 1 ? (name === 'Psalms' ? 'Psalm ' + c : name + ', chapter ' + c) + '. ' : '';
+    return head + String(bible.text[b][c - 1][v - 1] || '').replace(/\s+/g, ' ').trim();
+  }
+  function nextVerse(b, c, v) {
+    if (v < bible.text[b][c - 1].length) return [b, c, v + 1];
+    if (c < bible.text[b].length) return [b, c + 1, 1];
+    if (b + 1 < bible.books.length) return [b + 1, 1, 1];
+    return null;
+  }
+  function verseAudio(b, c, v) {
+    const k = b + ':' + c + ':' + v;
+    if (reader.cache.has(k)) return reader.cache.get(k);
+    const p = api.invoke('voice:speak', { text: spokenVerse(b, c, v) }).then(function (r) {
+      if (!r || !r.ok) throw Object.assign(new Error(r && r.error ? r.error : 'no answer'), { off: !!(r && r.off) });
+      return URL.createObjectURL(new Blob([r.audio], { type: 'audio/mpeg' }));
+    });
+    reader.cache.set(k, p);
+    p.catch(function () { if (reader.cache.get(k) === p) reader.cache.delete(k); });
+    return p;
+  }
+  function forget(k) {
+    const p = reader.cache.get(k);
+    reader.cache.delete(k);
+    if (p) p.then(function (u) { URL.revokeObjectURL(u); }, function () { });
+  }
+  function forgetAll() { Array.from(reader.cache.keys()).forEach(forget); }
+  function readerUi() {
+    $('bibleListen').classList.toggle('playing', reader.on && !reader.paused);
+    $('listenText').textContent = !reader.on ? 'Listen' : reader.paused ? 'Resume' : 'Pause';
+    $('bibleStop').classList.toggle('hidden', !reader.on);
+  }
+  function lightVerse() {
+    const rd = $('reading');
+    rd.querySelectorAll('p.now').forEach(function (p) { p.classList.remove('now'); });
+    if (!reader.on || rd.dataset.mode !== 'chapter' || bookSel !== reader.b || chapSel !== reader.c) return;
+    const p = $('v' + reader.v);
+    if (p) { p.classList.add('now'); scrollWithin(rd, p, true); }
+  }
+  async function readFrom(b, c, v) {
+    const gen = ++reader.gen;
+    reader.b = b; reader.c = c; reader.v = v; reader.on = true; reader.paused = false;
+    readerUi();
+    if (bookSel !== b || chapSel !== c || $('reading').dataset.mode !== 'chapter') { reader.moving = true; openChapter(b, c); reader.moving = false; }
+    lightVerse();
+    let url;
+    try { url = await verseAudio(b, c, v); }
+    catch (e) {
+      if (gen !== reader.gen) return;
+      stopReading();
+      toast(e.off ? 'VoiceStudio isn\u2019t running. Open it, then press Listen again.' : 'VoiceStudio: ' + e.message);
+      return;
+    }
+    if (gen !== reader.gen) return;
+    // the next two, made while this one plays
+    let at = [b, c, v];
+    for (let i = 0; i < 2; i++) { at = nextVerse(at[0], at[1], at[2]); if (!at) break; verseAudio(at[0], at[1], at[2]).catch(function () { }); }
+    reader.audio.src = url;
+    reader.audio.playbackRate = (st && st.settings.bibleRate) || 1;
+    reader.audio.play().catch(function () { });
+  }
+  function stopReading() {
+    reader.gen++;
+    reader.on = false; reader.paused = false;
+    reader.audio.pause();
+    reader.audio.removeAttribute('src');
+    forgetAll();
+    lightVerse();
+    readerUi();
+  }
+  reader.audio.addEventListener('ended', function () {
+    if (!reader.on) return;
+    forget(reader.b + ':' + reader.c + ':' + reader.v);
+    const n = nextVerse(reader.b, reader.c, reader.v);
+    if (n) readFrom(n[0], n[1], n[2]); else stopReading();
+  });
+  $('bibleListen').addEventListener('click', function () {
+    if (!bible) return;
+    if (!reader.on) {
+      const hl = $('reading').dataset.mode === 'chapter' ? $('reading').querySelector('p.hl') : null;
+      readFrom(bookSel, chapSel, hl ? Number(hl.id.slice(1)) || 1 : 1);
+    } else if (reader.paused) { reader.paused = false; reader.audio.play().catch(function () { }); readerUi(); }
+    else { reader.paused = true; reader.audio.pause(); readerUi(); }
+  });
+  $('bibleStop').addEventListener('click', stopReading);
+  $('reading').addEventListener('click', function (e) {
+    if (!reader.on || $('reading').dataset.mode !== 'chapter' || (window.getSelection && String(window.getSelection()).length)) return;
+    const p = e.target.closest('p[id^="v"]');
+    if (p) readFrom(bookSel, chapSel, Number(p.id.slice(1)));
+  });
+
   function openChapter(b, c, hlVerse, keepScroll, word) {
     if (!bible) return;
+    if (reader.on && !reader.moving && ((b | 0) !== reader.b || (c | 0) !== reader.c)) stopReading();
     b = Math.max(0, Math.min(bible.books.length - 1, b | 0));
     c = Math.max(1, Math.min(bible.text[b].length, c | 0));
     const same = b === bookSel && c === chapSel && $('reading').dataset.mode === 'chapter';
@@ -609,6 +708,7 @@
     });
     scrollWithin(cl, cl.querySelector('.on'), false);
     if (hlVerse) scrollWithin(rd, $('v' + hlVerse), true); else rd.scrollTop = 0;
+    if (reader.on) lightVerse();
   }
 
   function markWord(p, text, word) {
@@ -785,12 +885,43 @@
   }
   $('editWeek').addEventListener('click', function () { go('today'); });
 
+  // the voice the Bible is read in: VoiceStudio's voices, asked for when Settings opens
+  function loadVoices() {
+    api.invoke('voice:voices').then(function (r) {
+      const sel = $('bibleVoice'), want = (st && st.settings.bibleVoice) || '';
+      sel.textContent = '';
+      sel.appendChild(el('option', { value: '', text: 'VoiceStudio’s default' }));
+      const vs = (r && r.ok && r.voices) || [];
+      vs.forEach(function (v) { sel.appendChild(el('option', { value: v.id, text: v.name })); });
+      if (want && !vs.some(function (v) { return v.id === want; })) sel.appendChild(el('option', { value: want, text: want }));
+      sel.value = want;
+      $('voiceMsg').textContent = r && r.ok ? (vs.length ? vs.length + ' voice' + (vs.length === 1 ? '' : 's') + ' from VoiceStudio. Press Listen in the Bible.' : 'VoiceStudio has no voices yet; its default is used.') :
+        r && r.off ? 'VoiceStudio isn’t running. Open it, then press Refresh.' : 'VoiceStudio didn’t list its voices' + (r && r.error ? ': ' + r.error : '.');
+    }).catch(function () { $('voiceMsg').textContent = 'VoiceStudio didn’t answer.'; });
+  }
+  $('voiceRefresh').addEventListener('click', loadVoices);
+  $('bibleVoice').addEventListener('change', function () {
+    call('settings:set', { bibleVoice: $('bibleVoice').value }).then(function (s) {
+      apply(s);
+      // the verses made ahead were in the old voice
+      if (reader.on) { const k = reader.b + ':' + reader.c + ':' + reader.v; Array.from(reader.cache.keys()).forEach(function (x) { if (x !== k) forget(x); }); }
+    });
+  });
+  $('bibleRate').addEventListener('click', function (e) {
+    const b = e.target.closest('button');
+    if (!b) return;
+    reader.audio.playbackRate = Number(b.dataset.v);
+    call('settings:set', { bibleRate: Number(b.dataset.v) }).then(function (s) { apply(s); });
+  });
+
   function renderDesk() {
     renderTheme();
     const on = !!st.settings.desktop;
     $('tDesk').classList.toggle('on', on);
     $('tDesk').setAttribute('aria-checked', on ? 'true' : 'false');
     document.querySelectorAll('.deskopt').forEach(function (r) { r.classList.toggle('hidden', !on); });
+    const rate = String(st.settings.bibleRate || 1);
+    $('bibleRate').querySelectorAll('button').forEach(function (b) { b.classList.toggle('on', b.dataset.v === rate); });
     ['deskSide', 'deskStyle', 'deskSecond'].forEach(function (id) {
       const v = st.settings[id] || { deskSide: 'right', deskStyle: 'live', deskSecond: 'day' }[id];
       $(id).querySelectorAll('button').forEach(function (b) { b.classList.toggle('on', b.dataset.v === v); });

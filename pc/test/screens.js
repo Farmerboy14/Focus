@@ -46,6 +46,8 @@ function backend(T) {
       case 'sched:set': model.sched = S.normalize({ v: 2, days: Object.assign({}, model.sched.days, arg.days || {}), names: arg.names || model.sched.names, editedAt: T }, model.sched); return snap();
       case 'pc:set': model.pc = arg; return snap();
       case 'bible:text': return KJV;
+      case 'voice:voices': return { ok: true, voices: [{ id: 'v1', name: 'Warm narrator · kokoro' }, { id: 'v2', name: 'Grandpa' }] };
+      case 'voice:speak': spokenLines.push(arg.text); return { ok: true, audio64: fs.readFileSync(path.join(__dirname, 'quiet.mp3')).toString('base64') };
       case 'music:get': {
         const art = 'data:image/jpeg;base64,' + fs.readFileSync(path.join(__dirname, '..', 'app', 'res', 'img', 'desk_dawn.jpg')).toString('base64');
         if (process.env.MUSIC === 'none') return { pc: null, phone: null, phoneAllowed: false, phoneApp: true };
@@ -66,10 +68,17 @@ function backend(T) {
   };
 }
 
+const spokenLines = [];
 const STUB = function () {
   const handlers = {};
   window.focusApp = {
-    invoke: function (n, a) { return window.__invoke(n, a === undefined ? null : a); },
+    invoke: function (n, a) {
+      return window.__invoke(n, a === undefined ? null : a).then(function (r) {
+        // (bytes come back from Electron as a Uint8Array; through here they come as base64)
+        if (r && r.audio64) { const s = atob(r.audio64), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); r.audio = u; delete r.audio64; }
+        return r;
+      });
+    },
     on: function (n, cb) { (handlers[n] = handlers[n] || []).push(cb); }
   };
   window.__emit = function (n, d) { (handlers[n] || []).forEach(function (cb) { cb(d); }); };
@@ -206,11 +215,29 @@ async function shot(page, name) {
   await p.click('#dmCopy'); await p.waitForTimeout(300);
   await p.click('[data-go=presets]'); await shot(p, '03-presets');
   await p.click('[data-go=bible]'); await shot(p, '04-bible');
+  // reading aloud: Listen reads verse by verse (each lit as it's read), the chapter named first; Pause, then Stop
+  await p.click('#bibleListen');
+  await p.waitForTimeout(1500);
+  const now1 = await p.evaluate(() => { const n = document.querySelector('#reading p.now'); return n ? Number(n.id.slice(1)) : 0; });
+  if (!(now1 >= 2)) throw new Error('reading aloud didn\'t move on from verse 1: ' + now1 + ' ' + JSON.stringify(spokenLines));
+  if (!/^Genesis, chapter 1\. In the beginning God created/.test(spokenLines[0])) throw new Error('first line read: ' + spokenLines[0]);
+  if ((await p.textContent('#listenText')) !== 'Pause') throw new Error('the button should say Pause while reading');
+  await shot(p, '04a-bible-reading');
+  await p.click('#bibleListen');
+  const held = await p.evaluate(() => document.querySelector('#reading p.now').id);
+  await p.waitForTimeout(1200);
+  if ((await p.evaluate(() => document.querySelector('#reading p.now').id)) !== held || (await p.textContent('#listenText')) !== 'Resume') throw new Error('pausing didn\'t hold it');
+  await p.click('#bibleStop');
+  if (await p.$('#reading p.now')) throw new Error('stop should take the light off');
+  console.log('read aloud: ' + spokenLines.length + ' verses asked for, reached verse ' + now1);
   await p.fill('#bibleSearch', 'prayed'); await p.press('#bibleSearch', 'Enter'); await shot(p, '05-bible-search');
   await p.click('.res >> nth=2'); await shot(p, '06-bible-verse');
   await p.click('[data-go=journal]'); await shot(p, '07-journal-locked');
   await p.click('#jUnlock'); await shot(p, '08-journal-open');
   await p.click('[data-go=settings]'); await shot(p, '09-settings');
+  await p.waitForTimeout(800); await (await p.$('#bibleVoice')).evaluate((e) => e.closest('.card').scrollIntoView({ block: 'center' })); await p.waitForTimeout(500);
+  await (await p.$('#bibleVoice')).evaluate((e) => e.closest('.card').id = 'voiceCard'); await (await p.$('#voiceCard')).screenshot({ path: path.join(OUT, '09b-settings-voice.png') });
+  if ((await p.$$eval('#bibleVoice option', (o) => o.length)) !== 3) throw new Error('the voice list should have VoiceStudio\'s default and its 2 voices');
   await p.evaluate(() => window.__emit('nav', { view: 'pause' })); await p.fill('#pauseReason', 'need to finish the supplier order'); await shot(p, '10-pause');
   await p.click('#pauseCancel');
 

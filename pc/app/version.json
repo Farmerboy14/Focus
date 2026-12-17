@@ -1,6 +1,6 @@
 {
-  "version": 51,
-  "name": "1.24",
+  "version": 52,
+  "name": "1.25",
   "minBootstrap": 1,
-  "notes": "Photo wall on the phone: the wall's photos go to the phone beside the PC"
+  "notes": "The Bible reads aloud with VoiceStudio: press Listen. Pick the voice in Settings."
 }
