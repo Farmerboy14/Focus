@@ -690,6 +690,8 @@ function journalWrite(entries) {
 // ---------- updates ----------
 
 async function checkForUpdates(manual) {
+  // Run from the code folder on Linux: updates come with "git pull", and a downloaded one would hide local work.
+  if (process.platform === 'linux' && !app.isPackaged && !manual) return { status: 'current', name: VERSION.name };
   try {
     const r = await updater.check();
     if (!r.available) return { status: 'current', name: VERSION.name };

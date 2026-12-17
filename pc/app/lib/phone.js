@@ -62,6 +62,17 @@ function makePhone(o) {
     const home = env.USERPROFILE || '';
     const local = env.LOCALAPPDATA || '';
     const c = [];
+    if (process.platform !== 'win32') {
+      // Linux: on the PATH, or a scrcpy folder unpacked under home (it carries its own adb and scrcpy-server)
+      const h = env.HOME || '';
+      (env.PATH || '').split(':').forEach(function (d) { if (d) c.push(path.join(d, 'scrcpy')); });
+      [path.join(h, '.local', 'share'), h, path.join(h, 'Downloads'), '/opt'].forEach(function (base) {
+        kids(base).forEach(function (e) { if (e.isDirectory() && /scrcpy/i.test(e.name)) c.push(path.join(base, e.name, 'scrcpy')); });
+      });
+      const got = c.filter(isFile)[0] || '';
+      if (got) { settings().scrcpyPath = got; o.save(); log('phone: found scrcpy at ' + got); }
+      return got;
+    }
     (env.PATH || '').split(';').forEach(function (d) { if (d) c.push(path.join(d.replace(/"/g, ''), 'scrcpy.exe')); });
     c.push(path.join(local, 'Microsoft', 'WinGet', 'Links', 'scrcpy.exe'));
     const pk = path.join(local, 'Microsoft', 'WinGet', 'Packages');

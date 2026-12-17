@@ -5,6 +5,8 @@
 // "w delta", "h delta", "k vk ext d|u"), which phonebridge.js hands to the phone. Pushing back past the phone's
 // own edge (or Focus going quiet for a few seconds) gives them back to the PC: "leave".
 //
+// On Linux (X11) the helper is phonemouse-x11.py, which speaks the same lines.
+//
 // Commands on stdin: "zone <side> <edgeX> <y1> <y2> <cx> <cy> <phoneW>" (real pixels), "arm 1|0", "alive", "leave".
 const { spawn } = require('child_process');
 const fs = require('fs');
@@ -355,7 +357,7 @@ class PhoneMouse extends EventEmitter {
   }
 
   start() {
-    if (process.platform !== 'win32' || this.on_) return;
+    if ((process.platform !== 'win32' && process.platform !== 'linux') || this.on_) return;
     this.on_ = true;
     this._spawn();
   }
@@ -416,8 +418,11 @@ class PhoneMouse extends EventEmitter {
     if (!this.on_) return;
     let c;
     try {
-      c = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', scriptFile(this.dir), '-Owner', String(process.pid)],
-        { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+      // Linux (X11): the same lines in and out, from phonemouse-x11.py beside this file
+      c = process.platform === 'linux'
+        ? spawn('python3', [path.join(__dirname, 'phonemouse-x11.py'), String(process.pid)], { stdio: ['pipe', 'pipe', 'pipe'] })
+        : spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', scriptFile(this.dir), '-Owner', String(process.pid)],
+          { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     } catch (e) { this.log('phone mouse: ' + e.message); return; }
     this.child = c;
     c.stdin.on('error', () => { });
@@ -431,7 +436,7 @@ class PhoneMouse extends EventEmitter {
         this.buf = this.buf.slice(nl + 1);
         if (!line) continue;
         if (line === 'ready') { this.fails = 0; if (this.last.zone) this.send(this.last.zone); if (this.last.arm) this.send(this.last.arm); if (this.last.seams) this.send(this.last.seams); }
-        if (line === 'nohook') this.log('phone mouse: Windows wouldn\'t let Focus watch the mouse');
+        if (line === 'nohook') this.log('phone mouse: ' + (process.platform === 'linux' ? 'couldn\'t watch the mouse (it needs an X11 session and python3-xlib)' : 'Windows wouldn\'t let Focus watch the mouse'));
         if (line.indexOf('enter') === 0) this.onPhone = true;
         if (line.indexOf('leave') === 0) this.onPhone = false;
         this.emit('line', line);

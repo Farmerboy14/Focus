@@ -103,7 +103,9 @@ function makePhoneBridge(o) {
   let fresh = null, freshTimer = null, seen = 0, freshItems = [];
 
   function settings() { return o.settings(); }
-  function wanted() { return process.platform === 'win32' && settings().phoneBeside !== false; }
+  // Windows, and Linux under X11 (phonemouse-x11.py)
+  const canCross = process.platform === 'win32' || process.platform === 'linux';
+  function wanted() { return canCross && settings().phoneBeside !== false; }
   function physical(r) { try { return screen.dipToScreenRect ? screen.dipToScreenRect(null, r) : r; } catch (e) { return r; } }
 
   function placeZone() {
@@ -212,7 +214,7 @@ function makePhoneBridge(o) {
   function seamList() { return seamsFor(screen.getAllDisplays(), screen.getPrimaryDisplay(), settings().screenCal, physical); }
   function syncMouse() {
     const seams = process.platform === 'win32' ? seamList() : [];
-    const need = process.platform === 'win32' && (wanted() || seams.length > 0);
+    const need = canCross && (wanted() || seams.length > 0);
     if (need && !mouseOn) { mouseOn = true; o.mouse.start(); }
     if (!need && mouseOn) { mouseOn = false; o.mouse.stop(); }
     if (mouseOn && o.mouse.seams) o.mouse.seams(seams);
